@@ -14,7 +14,8 @@
     "db:studio": "drizzle-kit studio",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "worker:dev": "node --env-file=.env --import tsx src/server/worker/index.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",
