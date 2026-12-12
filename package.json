@@ -18,6 +18,8 @@
     "worker:dev": "node --env-file=.env --import tsx src/server/worker/index.ts"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "^1.7.30",
+    "better-auth": "^1.7.30",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.0",
