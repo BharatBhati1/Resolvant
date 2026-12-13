@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 
 import { auth } from "@/lib/auth/auth";
+import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 
 function DashboardSkeleton() {
   return (
@@ -37,28 +38,18 @@ async function DashboardContent() {
     redirect("/sign-in");
   }
 
+  const userName = session.user.name
+    .toLowerCase()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+
   return (
     <main className="min-h-screen bg-background">
-      <header className="flex h-16 items-center justify-between border-b px-6">
-        <Link href="/dashboard" className="text-xl font-bold">
-          Relevant
-        </Link>
-
-        <p className="text-sm text-muted-foreground">
-          {session.user.name
-            .toLowerCase()
-            .replace(/\b\w/g, (char) => char.toUpperCase())}
-        </p>
-      </header>
+      <DashboardHeader userName={userName} />
 
       <section className="mx-auto max-w-7xl px-6 py-12">
         <div className="space-y-2">
           <h1 className="text-3xl font-bold tracking-tight">
-            Welcome back,{" "}
-            {session.user.name
-              .toLowerCase()
-              .replace(/\b\w/g, (char) => char.toUpperCase())}
-            .
+            Welcome back, {userName}.
           </h1>
 
           <p className="text-muted-foreground">
