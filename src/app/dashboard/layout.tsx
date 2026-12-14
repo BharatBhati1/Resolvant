@@ -3,8 +3,8 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 
 import { auth } from "@/lib/auth/auth";
-import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { DashboardUserProvider } from "@/components/dashboard/authenticated-dashboard";
+import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 
 function DashboardSkeleton() {
   return (
@@ -40,13 +40,7 @@ async function DashboardContent({ children }: { children: ReactNode }) {
 
   return (
     <DashboardUserProvider user={user}>
-      <div className="min-h-screen bg-background">
-        <DashboardHeader userName={userName} />
-
-        <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
-          {children}
-        </main>
-      </div>
+      <DashboardShell userName={userName}>{children}</DashboardShell>
     </DashboardUserProvider>
   );
 }
