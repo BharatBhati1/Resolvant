@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Loader2 } from "lucide-react";
+import { LogOut, Loader2, Settings } from "lucide-react";
+import Link from "next/link";
 
 import { signOut } from "@/lib/auth/auth-client";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,14 @@ export function DashboardHeader({ userName }: DashboardHeaderProps) {
 
         <div className="flex items-center gap-4">
           <span className="text-sm text-muted-foreground">{userName}</span>
+
+          <Link
+            href="/dashboard/settings"
+            className="inline-flex h-8 items-center justify-center gap-2 rounded-md border border-input bg-background px-3 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+          >
+            <Settings className="size-4" />
+            <span>Settings</span>
+          </Link>
 
           <Button
             variant="outline"
