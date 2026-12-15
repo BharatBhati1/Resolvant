@@ -8,6 +8,13 @@
       "when": 1797087271139,
       "tag": "0000_charming_blindfold",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797349611539,
+      "tag": "0001_lucky_arachne",
+      "breakpoints": true
     }
   ]
 }
