@@ -2,13 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  FileText,
-  Folder,
-  LayoutDashboard,
-  Library,
-  Settings,
-} from "lucide-react";
+import { FileText, LayoutDashboard, Library, SearchSparkles, Settings } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -24,9 +18,9 @@ const navigation = [
     icon: LayoutDashboard,
   },
   {
-    label: "Projects",
-    href: "/dashboard/projects",
-    icon: Folder,
+    label: "Research",
+    href: "/dashboard/research",
+    icon: SearchSparkles,
   },
   {
     label: "Sources",
