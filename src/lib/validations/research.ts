@@ -1,0 +1,24 @@
+import z from "zod";
+
+export const createResearchSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(3, "Title must be at least 3 characters.")
+    .max(150, "Title cannot exceed 150 characters."),
+
+  description: z
+    .string()
+    .trim()
+    .max(1000, "Description cannot exceed 1000 characters.")
+    .optional()
+    .nullable(),
+
+  originalQuery: z
+    .string()
+    .trim()
+    .min(10, "Research question must be at least 10 characters.")
+    .max(5000, "Research question cannot exceed 5000 characters."),
+});
+
+export type CreateResearchInput = z.infer<typeof createResearchSchema>;
