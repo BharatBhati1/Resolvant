@@ -42,7 +42,7 @@ export default async function ResearchEditPage({
   }
 
   return (
-    <section className="mx-auto max-w-3xl space-y-8">
+    <section className="space-y-8">
       <div className="space-y-4">
         <Link
           href={`/dashboard/research/${research.id}`}

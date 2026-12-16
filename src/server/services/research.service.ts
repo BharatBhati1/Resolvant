@@ -10,6 +10,7 @@ import type {
 } from "@/lib/validations/research";
 import { AppError } from "@/server/errors/app-error";
 import { ERROR_CODES } from "@/lib/errors/error-codes";
+import { canTransitionResearch } from "@/lib/research/research-lifecycle";
 
 export async function createResearch(
   userId: string,
@@ -175,4 +176,53 @@ export async function deleteResearch(researchId: string, userId: string) {
   }
 
   return deletedResearch;
+}
+
+export async function transitionResearchStatus(
+  researchId: string,
+  userId: string,
+  nextStatus: ResearchStatus,
+) {
+  const research = await getResearchById(researchId, userId);
+
+  if (!research) {
+    throw new AppError({
+      code: ERROR_CODES.RESOURCE_NOT_FOUND,
+      message: "Research project not found.",
+      statusCode: 404,
+    });
+  }
+
+  if (!canTransitionResearch(research.status, nextStatus)) {
+    throw new AppError({
+      code: ERROR_CODES.CONFLICT,
+      message: `Cannot transition research from ${research.status} to ${nextStatus}.`,
+      statusCode: 409,
+    });
+  }
+
+  const [updatedResearch] = await db
+    .update(researchProjects)
+    .set({
+      status: nextStatus,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(researchProjects.id, researchId),
+        eq(researchProjects.userId, userId),
+        eq(researchProjects.status, research.status),
+      ),
+    )
+    .returning();
+
+  if (!updatedResearch) {
+    throw new AppError({
+      code: ERROR_CODES.CONFLICT,
+      message: "Research status changed concurrently. Please try again.",
+      statusCode: 409,
+    });
+  }
+
+  return updatedResearch;
 }

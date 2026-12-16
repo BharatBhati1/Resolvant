@@ -1,3 +1,4 @@
+import { researchStatuses } from "@/db/schema";
 import z from "zod";
 
 export const createResearchSchema = z.object({
@@ -46,8 +47,18 @@ export const updateResearchSchema = z
     },
   );
 
+// Research Status update
+
+export const updateResearchStatusSchema = z.object({
+  status: z.enum(researchStatuses),
+});
+
 export type CreateResearchInput = z.infer<typeof createResearchSchema>;
 
 export type ResearchIdInput = z.infer<typeof researchIdSchema>;
 
 export type UpdateResearchInput = z.infer<typeof updateResearchSchema>;
+
+export type UpdateResearchStatusInput = z.infer<
+  typeof updateResearchStatusSchema
+>;
