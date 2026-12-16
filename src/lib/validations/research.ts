@@ -21,4 +21,10 @@ export const createResearchSchema = z.object({
     .max(5000, "Research question cannot exceed 5000 characters."),
 });
 
+// get research by Id
+export const researchIdSchema = z.object({
+  researchId: z.string().uuid("Invalid research ID."),
+});
+
 export type CreateResearchInput = z.infer<typeof createResearchSchema>;
+export type ResearchIdInput = z.infer<typeof researchIdSchema>;
