@@ -2,8 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FileText, LayoutDashboard, Library, SearchSparkles, Settings } from "lucide-react";
-
+import {
+  FileText,
+  FlaskConical,
+  LayoutDashboard,
+  Library,
+  Settings,
+} from "lucide-react";
+// SearchSparkles
 import { cn } from "@/lib/utils";
 
 interface DashboardSidebarProps {
@@ -20,7 +26,7 @@ const navigation = [
   {
     label: "Research",
     href: "/dashboard/research",
-    icon: SearchSparkles,
+    icon: FlaskConical,
   },
   {
     label: "Sources",

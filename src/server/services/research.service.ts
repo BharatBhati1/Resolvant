@@ -1,7 +1,9 @@
-import { and, eq } from "drizzle-orm";
-
 import { db } from "@/db";
-import { researchProjects } from "@/db/schema/research-projects";
+import { and, desc, eq, ilike, sql } from "drizzle-orm";
+import {
+  researchProjects,
+  type ResearchStatus,
+} from "@/db/schema/research-projects";
 import type { CreateResearchInput } from "@/lib/validations/research";
 import { AppError } from "@/server/errors/app-error";
 import { ERROR_CODES } from "@/lib/errors/error-codes";
@@ -46,4 +48,77 @@ export async function getResearchById(researchId: string, userId: string) {
     .limit(1);
 
   return research ?? null;
+}
+
+export interface ListResearchOptions {
+  page?: number;
+  limit?: number;
+  status?: ResearchStatus;
+  search?: string;
+  sortBy?: "createdAt" | "updatedAt";
+  sortOrder?: "asc" | "desc";
+}
+
+export async function getUserResearch(
+  userId: string,
+  options: ListResearchOptions = {},
+) {
+  const {
+    page = 1,
+    limit = 10,
+    status,
+    search,
+    sortBy = "updatedAt",
+    sortOrder = "desc",
+  } = options;
+
+  const conditions = [eq(researchProjects.userId, userId)];
+
+  if (status) {
+    conditions.push(eq(researchProjects.status, status));
+  }
+
+  if (search) {
+    conditions.push(ilike(researchProjects.title, `%${search}%`));
+  }
+
+  const whereCondition = and(...conditions);
+
+  const orderBy =
+    sortBy === "createdAt"
+      ? sortOrder === "asc"
+        ? researchProjects.createdAt
+        : desc(researchProjects.createdAt)
+      : sortOrder === "asc"
+        ? researchProjects.updatedAt
+        : desc(researchProjects.updatedAt);
+
+  const [items, countResult] = await Promise.all([
+    db
+      .select()
+      .from(researchProjects)
+      .where(whereCondition)
+      .orderBy(orderBy)
+      .limit(limit)
+      .offset((page - 1) * limit),
+
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(researchProjects)
+      .where(whereCondition),
+  ]);
+
+  const total = countResult[0]?.count ?? 0;
+
+  return {
+    items,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+      hasNextPage: page * limit < total,
+      hasPreviousPage: page > 1,
+    },
+  };
 }
