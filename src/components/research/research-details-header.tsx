@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, CalendarDays, Clock3 } from "lucide-react";
+import { ArrowLeft, CalendarDays, Clock3, Pencil } from "lucide-react";
 
 import type { researchProjects } from "@/db/schema/research-projects";
 import { buttonVariants } from "@/components/ui/button";
@@ -42,8 +42,16 @@ export function ResearchDetailsHeader({
               {research.title}
             </h1>
           </div>
-
-          <ResearchStatusBadge status={research.status} />
+          <div className="flex items-center gap-6">
+            <Link
+              href={`/dashboard/research/${research.id}/edit`}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <Pencil className="h-5 w-5 mr-1" />
+              Edit
+            </Link>
+            <ResearchStatusBadge status={research.status} />
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">

@@ -3,6 +3,7 @@ import type { researchProjects } from "@/db/schema/research-projects";
 import { ResearchDetailsHeader } from "./research-details-header";
 import { ResearchOverview } from "./research-overview";
 import { ResearchMetadata } from "./research-metadata";
+import { ResearchDeleteDialog } from "./research-delete-dialog";
 
 type ResearchProject = typeof researchProjects.$inferSelect;
 
@@ -17,6 +18,11 @@ export function ResearchWorkspace({ research }: { research: ResearchProject }) {
       />
 
       <ResearchMetadata research={research} />
+
+      <ResearchDeleteDialog
+        researchId={research.id}
+        researchTitle={research.title}
+      />
     </div>
   );
 }

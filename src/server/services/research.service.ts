@@ -4,7 +4,10 @@ import {
   researchProjects,
   type ResearchStatus,
 } from "@/db/schema/research-projects";
-import type { CreateResearchInput } from "@/lib/validations/research";
+import type {
+  CreateResearchInput,
+  UpdateResearchInput,
+} from "@/lib/validations/research";
 import { AppError } from "@/server/errors/app-error";
 import { ERROR_CODES } from "@/lib/errors/error-codes";
 
@@ -121,4 +124,55 @@ export async function getUserResearch(
       hasPreviousPage: page > 1,
     },
   };
+}
+
+export async function updateResearch(
+  researchId: string,
+  userId: string,
+  input: UpdateResearchInput,
+) {
+  const [research] = await db
+    .update(researchProjects)
+    .set(input)
+    .where(
+      and(
+        eq(researchProjects.id, researchId),
+        eq(researchProjects.userId, userId),
+      ),
+    )
+    .returning();
+
+  if (!research) {
+    throw new AppError({
+      code: ERROR_CODES.RESOURCE_NOT_FOUND,
+      message: "Research project not found.",
+      statusCode: 404,
+    });
+  }
+
+  return research;
+}
+
+export async function deleteResearch(researchId: string, userId: string) {
+  const [deletedResearch] = await db
+    .delete(researchProjects)
+    .where(
+      and(
+        eq(researchProjects.id, researchId),
+        eq(researchProjects.userId, userId),
+      ),
+    )
+    .returning({
+      id: researchProjects.id,
+    });
+
+  if (!deletedResearch) {
+    throw new AppError({
+      code: ERROR_CODES.RESOURCE_NOT_FOUND,
+      message: "Research project not found.",
+      statusCode: 404,
+    });
+  }
+
+  return deletedResearch;
 }

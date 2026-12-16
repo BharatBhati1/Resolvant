@@ -26,5 +26,28 @@ export const researchIdSchema = z.object({
   researchId: z.string().uuid("Invalid research ID."),
 });
 
+// Research Update Schema
+
+export const updateResearchSchema = z
+  .object({
+    title: z.string().trim().min(3).max(150).optional(),
+
+    description: z.string().trim().max(2000).nullable().optional(),
+
+    originalQuery: z.string().trim().min(10).max(5000).optional(),
+  })
+  .refine(
+    (data) =>
+      data.title !== undefined ||
+      data.description !== undefined ||
+      data.originalQuery !== undefined,
+    {
+      message: "At least one field must be provided.",
+    },
+  );
+
 export type CreateResearchInput = z.infer<typeof createResearchSchema>;
+
 export type ResearchIdInput = z.infer<typeof researchIdSchema>;
+
+export type UpdateResearchInput = z.infer<typeof updateResearchSchema>;
