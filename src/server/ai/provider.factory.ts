@@ -7,8 +7,12 @@ import { AppError } from "@/server/errors/app-error";
 
 import type { LLMProvider } from "./provider.interface";
 import { MockLLMProvider } from "./providers/mock.provider";
+import { GeminiProvider } from "./providers/gemini.provider";
 
-type LLMProviderConfig = Pick<ServerEnv, "NODE_ENV" | "LLM_PROVIDER">;
+type LLMProviderConfig = Pick<
+  ServerEnv,
+  "NODE_ENV" | "LLM_PROVIDER" | "GEMINI_API_KEY" | "GEMINI_MODEL"
+>;
 
 /**
  * Creates an LLM provider based on application configuration.
@@ -27,10 +31,9 @@ export function createLLMProvider(config: LLMProviderConfig): LLMProvider {
       return new MockLLMProvider();
 
     case "gemini":
-      throw new AppError({
-        code: ERROR_CODES.SERVICE_UNAVAILABLE,
-        statusCode: ERROR_STATUS.SERVICE_UNAVAILABLE,
-        message: "Gemini provider has not been implemented yet.",
+      return new GeminiProvider({
+        apiKey: config.GEMINI_API_KEY ?? "",
+        model: config.GEMINI_MODEL,
       });
 
     case "openrouter":

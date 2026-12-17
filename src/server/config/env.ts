@@ -14,6 +14,8 @@ const serverEnvSchema = z.object({
   BETTER_AUTH_URL: z.string().url(),
 
   GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default("gemini-2.5-flash"),
+
   OPENROUTER_API_KEY: z.string().optional(),
 
   LLM_PROVIDER: z.enum(["mock", "gemini", "openrouter"]).default("mock"),
