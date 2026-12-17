@@ -14,11 +14,7 @@ export function handleError(error: unknown): {
   statusCode: number;
   body: ApiErrorResponse;
 } {
-  if (
-    error instanceof AppError &&
-    error.isOperational &&
-    error.statusCode < 500
-  ) {
+  if (error instanceof AppError && error.isOperational) {
     return {
       statusCode: error.statusCode,
       body: {

@@ -86,11 +86,28 @@ describe("handleError", () => {
     );
   });
 
-  it("should hide messages from server-side AppErrors", () => {
+  it("should expose messages from operational AI provider errors", () => {
+    const error = new AppError({
+      code: ERROR_CODES.AI_TIMEOUT,
+      message: "Upstream AI provider did not respond within 30s",
+      statusCode: 504,
+    });
+
+    const result = handleError(error);
+
+    expect(result.statusCode).toBe(504);
+    expect(result.body.error.code).toBe(ERROR_CODES.AI_TIMEOUT);
+    expect(result.body.error.message).toBe(
+      "Upstream AI provider did not respond within 30s",
+    );
+  });
+
+  it("should hide messages from non-operational server errors", () => {
     const error = new AppError({
       code: ERROR_CODES.INTERNAL_SERVER_ERROR,
       message: "Database credentials were rejected",
       statusCode: 500,
+      isOperational: false,
     });
 
     const result = handleError(error);
