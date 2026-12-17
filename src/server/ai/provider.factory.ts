@@ -8,10 +8,16 @@ import { AppError } from "@/server/errors/app-error";
 import type { LLMProvider } from "./provider.interface";
 import { MockLLMProvider } from "./providers/mock.provider";
 import { GeminiProvider } from "./providers/gemini.provider";
+import { OpenRouterProvider } from "./providers/openrouter.provider";
 
 type LLMProviderConfig = Pick<
   ServerEnv,
-  "NODE_ENV" | "LLM_PROVIDER" | "GEMINI_API_KEY" | "GEMINI_MODEL"
+  | "NODE_ENV"
+  | "LLM_PROVIDER"
+  | "GEMINI_API_KEY"
+  | "GEMINI_MODEL"
+  | "OPENROUTER_API_KEY"
+  | "OPENROUTER_MODEL"
 >;
 
 /**
@@ -37,10 +43,9 @@ export function createLLMProvider(config: LLMProviderConfig): LLMProvider {
       });
 
     case "openrouter":
-      throw new AppError({
-        code: ERROR_CODES.SERVICE_UNAVAILABLE,
-        statusCode: ERROR_STATUS.SERVICE_UNAVAILABLE,
-        message: "OpenRouter provider has not been implemented yet.",
+      return new OpenRouterProvider({
+        apiKey: config.OPENROUTER_API_KEY ?? "",
+        model: config.OPENROUTER_MODEL,
       });
 
     default: {

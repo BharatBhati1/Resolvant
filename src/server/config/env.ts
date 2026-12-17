@@ -17,6 +17,7 @@ const serverEnvSchema = z.object({
   GEMINI_MODEL: z.string().default("gemini-2.5-flash"),
 
   OPENROUTER_API_KEY: z.string().optional(),
+  OPENROUTER_MODEL: z.string().default("openrouter/free"),
 
   LLM_PROVIDER: z.enum(["mock", "gemini", "openrouter"]).default("mock"),
 });

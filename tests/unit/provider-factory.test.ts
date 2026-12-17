@@ -10,6 +10,7 @@ describe("LLM provider factory", () => {
       NODE_ENV: "development",
       LLM_PROVIDER: "mock",
       GEMINI_MODEL: "gemini-2.5-flash",
+      OPENROUTER_MODEL: "openrouter/free",
     });
 
     expect(provider).toBeInstanceOf(MockLLMProvider);
@@ -21,6 +22,7 @@ describe("LLM provider factory", () => {
       NODE_ENV: "test",
       LLM_PROVIDER: "mock",
       GEMINI_MODEL: "gemini-2.5-flash",
+      OPENROUTER_MODEL: "openrouter/free",
     });
 
     expect(provider).toBeInstanceOf(MockLLMProvider);
@@ -32,6 +34,7 @@ describe("LLM provider factory", () => {
         NODE_ENV: "production",
         LLM_PROVIDER: "mock",
         GEMINI_MODEL: "gemini-2.5-flash",
+        OPENROUTER_MODEL: "openrouter/free",
       }),
     ).toThrow(
       expect.objectContaining({
@@ -46,6 +49,7 @@ describe("LLM provider factory", () => {
         NODE_ENV: "development",
         LLM_PROVIDER: "gemini",
         GEMINI_MODEL: "gemini-2.5-flash",
+        OPENROUTER_MODEL: "openrouter/free",
       }),
     ).toThrow(
       expect.objectContaining({
@@ -60,6 +64,7 @@ describe("LLM provider factory", () => {
         NODE_ENV: "development",
         LLM_PROVIDER: "openrouter",
         GEMINI_MODEL: "gemini-2.5-flash",
+        OPENROUTER_MODEL: "openrouter/free",
       }),
     ).toThrow(
       expect.objectContaining({
