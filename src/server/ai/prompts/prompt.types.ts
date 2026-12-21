@@ -1,26 +1,14 @@
-import type { z } from "zod";
+import type z from "zod";
 
-export interface PromptDefinition<
-  TInputSchema extends z.ZodType = z.ZodType,
-  TOutputSchema extends z.ZodType = z.ZodType,
-> {
+export interface AIPrompt<TInput, TOutput> {
   id: string;
   version: string;
   description: string;
 
   systemPrompt: string;
 
-  inputSchema: TInputSchema;
-  outputSchema: TOutputSchema;
+  buildUserPrompt: (input: TInput) => string;
 
-  buildUserPrompt(input: z.output<TInputSchema>): string;
-}
-
-export function definePrompt<
-  TInputSchema extends z.ZodType,
-  TOutputSchema extends z.ZodType,
->(
-  definition: PromptDefinition<TInputSchema, TOutputSchema>,
-): PromptDefinition<TInputSchema, TOutputSchema> {
-  return definition;
+  inputSchema: z.ZodType<TInput>;
+  outputSchema: z.ZodType<TOutput>;
 }

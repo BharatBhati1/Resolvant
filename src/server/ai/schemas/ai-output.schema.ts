@@ -1,77 +1,78 @@
-import z from "zod";
+import { z } from "zod";
 
 /**
- * Shared schema for structured AI output.
- * These schemas validate application data returned by an LLM.
+ * Shared schemas for structured AI outputs.
+ * These schemas are reused by research planning,
+ * evidence analysis, synthesis and report generation.
  */
 
 export const researchPlanOutputSchema = z.object({
-  objective: z.string().trim().min(1),
+  objective: z.string().min(1),
+  topics: z.array(z.string().min(1)).min(1),
+  subQuestions: z.array(z.string().min(1)).min(1),
+  searchQueries: z.array(z.string().min(1)).min(1),
+  inclusionCriteria: z.array(z.string().min(1)),
+  exclusionCriteria: z.array(z.string().min(1)),
+  completionCriteria: z.array(z.string().min(1)).min(1),
+});
 
-  topics: z.array(z.string().trim().min(1)).min(1),
+export const evidenceRelationshipSchema = z.enum([
+  "SUPPORTING",
+  "CONTRADICTING",
+  "PARTIAL",
+  "CONTEXTUAL",
+  "INSUFFICIENT",
+]);
 
-  subQuestions: z.array(z.string().trim().min(1)).min(1),
+export const extractedClaimSchema = z.object({
+  text: z.string().min(1),
+  topic: z.string().min(1),
+  excerpt: z.string().min(1),
+  evidenceRelationship: evidenceRelationshipSchema,
+});
 
-  searchQueries: z.array(z.string().trim().min(1)).min(1),
+export const claimExtractionOutputSchema = z.object({
+  claims: z.array(extractedClaimSchema),
+});
 
-  inclusionCriteria: z.array(z.string().trim().min(1)),
+export const researchFindingSchema = z.object({
+  subQuestion: z.string().min(1),
+  findings: z.array(z.string().min(1)),
+  supportingEvidence: z.array(z.string().min(1)),
+  contradictoryEvidence: z.array(z.string().min(1)),
+  insufficientEvidence: z.array(z.string().min(1)),
+  unansweredQuestions: z.array(z.string().min(1)),
+});
 
-  exclusionCriteria: z.array(z.string().trim().min(1)),
+export const researchSynthesisOutputSchema = z.object({
+  findings: z.array(researchFindingSchema),
+});
 
-  completionCriteria: z.array(z.string().trim().min(1)).min(1),
+export const reportSectionSchema = z.object({
+  heading: z.string().min(1),
+  content: z.string().min(1),
+  evidenceIds: z.array(z.string().uuid()),
+});
+
+export const reportOutputSchema = z.object({
+  title: z.string().min(1),
+  executiveSummary: z.string().min(1),
+  methodology: z.string().min(1),
+  sections: z.array(reportSectionSchema).min(1),
+  contradictionsAndLimitations: z.array(z.string().min(1)),
+  conclusion: z.string().min(1),
 });
 
 export type ResearchPlanOutput = z.infer<typeof researchPlanOutputSchema>;
 
-/**
- * Structured claim extracted from source content.
- */
-export const factualClaimOutputSchema = z.object({
-  claim: z.string().trim().min(1),
+export type ExtractedClaimOutput = z.infer<typeof extractedClaimSchema>;
 
-  topic: z.string().trim().min(1),
+export type ClaimExtractionOutput = z.infer<typeof claimExtractionOutputSchema>;
 
-  supportingExcerpt: z.string().trim().min(1),
+export type ResearchFindingOutput = z.infer<typeof researchFindingSchema>;
 
-  relationship: z.enum([
-    "SUPPORTING",
-    "CONTRADICTING",
-    "PARTIAL",
-    "CONTEXTUAL",
-    "INSUFFICIENT",
-  ]),
-});
+export type ResearchSynthesisOutput = z.infer<
+  typeof researchSynthesisOutputSchema
+>;
 
-export type FactualClaimOutput = z.infer<typeof factualClaimOutputSchema>;
-
-/**
- * Structured research finding.
- */
-export const researchFindingOutputSchema = z.object({
-  subQuestion: z.string().trim().min(1),
-
-  findings: z.array(z.string().trim().min(1)),
-
-  supportingEvidence: z.array(z.string().trim().min(1)),
-
-  contradictoryEvidence: z.array(z.string().trim().min(1)),
-
-  evidenceGaps: z.array(z.string().trim().min(1)),
-
-  unansweredQuestions: z.array(z.string().trim().min(1)),
-});
-
-export type ResearchFindingOutput = z.infer<typeof researchFindingOutputSchema>;
-
-/**
- * Structured report section.
- */
-export const researchReportSectionSchema = z.object({
-  heading: z.string().trim().min(1),
-
-  content: z.string().trim().min(1),
-
-  evidenceIds: z.array(z.string().uuid()),
-});
-
-export type ResearchReportSection = z.infer<typeof researchReportSectionSchema>;
+export type ReportOutput = z.infer<typeof reportOutputSchema>;
