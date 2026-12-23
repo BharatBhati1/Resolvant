@@ -51,3 +51,7 @@ export const researchPlanSchema = z.strictObject({
 // Inferred TypeScript type for a validated research plan.
 
 export type ResearchPlan = z.infer<typeof researchPlanSchema>;
+
+export const updateResearchPlanSchema = researchPlanSchema;
+
+export type UpdateResearchPlanInput = z.infer<typeof updateResearchPlanSchema>;
