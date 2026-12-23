@@ -1,34 +1,53 @@
 import z from "zod";
 
-export const researchSubtaskSchema = z.object({
-  title: z.string().trim().min(3).max(150),
+// Shared validation for individual research plan text fields.
 
-  description: z.string().trim().min(10).max(1000),
+const planTextSchema = z.string().trim().min(1).max(500);
 
-  searchQuery: z.string().trim().min(5).max(500),
+/**
+ * Complete structured research plan.
+ *
+ * Every AI-generated research plan must satisfy this schema
+ * before it can be used or persisted.
+ */
+export const researchPlanSchema = z.strictObject({
+  objective: z
+    .string()
+    .trim()
+    .min(20, "Research objective must contain at least 20 characters.")
+    .max(2000, "Research objective cannot exceed 2000 characters."),
 
-  expectedOutcome: z.string().trim().min(10).max(1000),
+  topics: z
+    .array(planTextSchema)
+    .min(1, "At least one research topic is required.")
+    .max(10, "A maximum of 10 research topics is allowed."),
 
-  priority: z.enum(["high", "medium", "low"]),
+  subQuestions: z
+    .array(planTextSchema)
+    .min(1, "At least one subquestion is required.")
+    .max(15, "A maximum of 15 subquestions is allowed."),
+
+  searchQueries: z
+    .array(z.string().trim().min(3).max(300))
+    .min(1, "At least one search query is required.")
+    .max(20, "A maximum of 20 search queries is allowed."),
+
+  inclusionCriteria: z
+    .array(planTextSchema)
+    .min(1, "At least one inclusion criterion is required.")
+    .max(10, "A maximum of 10 inclusion criteria is allowed."),
+
+  exclusionCriteria: z
+    .array(planTextSchema)
+    .min(1, "At least one exclusion criterion is required.")
+    .max(10, "A maximum of 10 exclusion criteria is allowed."),
+
+  completionCriteria: z
+    .array(planTextSchema)
+    .min(1, "At least one completion criterion is required.")
+    .max(10, "A maximum of 10 completion criteria is allowed."),
 });
 
-export const researchPlanSchema = z.object({
-  title: z.string().trim().min(3).max(150),
-
-  objective: z.string().trim().min(10).max(2000),
-
-  methodology: z.string().trim().min(10).max(3000),
-
-  subtasks: z.array(researchSubtaskSchema).min(2).max(10),
-
-  expectedDeliverables: z
-    .array(z.string().trim().min(5).max(500))
-    .min(1)
-    .max(10),
-
-  estimatedComplexity: z.enum(["low", "medium", "high"]),
-});
-
-export type ResearchSubtask = z.infer<typeof researchSubtaskSchema>;
+// Inferred TypeScript type for a validated research plan.
 
 export type ResearchPlan = z.infer<typeof researchPlanSchema>;
