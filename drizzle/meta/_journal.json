@@ -15,6 +15,13 @@
       "when": 1797349611539,
       "tag": "0001_lucky_arachne",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798051273212,
+      "tag": "0002_loud_bromley",
+      "breakpoints": true
     }
   ]
 }
