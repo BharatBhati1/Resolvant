@@ -1,6 +1,27 @@
 import { researchStatuses } from "@/db/schema";
 import z from "zod";
 
+// src/lib/types/research.ts
+
+export type ResearchStatus =
+  | "draft"
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface Research {
+  id: string;
+  userId: string;
+  title: string;
+  description: string | null;
+  originalQuery: string;
+  status: ResearchStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export const createResearchSchema = z.object({
   title: z
     .string()

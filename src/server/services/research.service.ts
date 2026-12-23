@@ -6,6 +6,7 @@ import {
 } from "@/db/schema/research-projects";
 import type {
   CreateResearchInput,
+  Research,
   UpdateResearchInput,
 } from "@/lib/validations/research";
 import { AppError } from "@/server/errors/app-error";
@@ -39,7 +40,10 @@ export async function createResearch(
   return research;
 }
 
-export async function getResearchById(researchId: string, userId: string) {
+export async function getResearchById(
+  researchId: string,
+  userId: string,
+): Promise<Research | null> {
   const [research] = await db
     .select()
     .from(researchProjects)
