@@ -20,6 +20,16 @@ const serverEnvSchema = z.object({
   OPENROUTER_MODEL: z.string().default("openrouter/free"),
 
   LLM_PROVIDER: z.enum(["mock", "gemini", "openrouter"]).default("mock"),
+
+  SEARCH_PROVIDER: z.enum(["mock", "tavily"]).default("mock"),
+  TAVILY_API_KEY: z.string().optional(),
+
+  SEARCH_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(60000)
+    .default(15000),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
