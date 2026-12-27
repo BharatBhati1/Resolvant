@@ -2,268 +2,186 @@ import "server-only";
 
 import z from "zod";
 
-import { searchErrors } from "../errors/search.errors";
+import { ERROR_CODES } from "@/lib/errors/error-codes";
+import { AppError } from "@/server/errors/app-error";
 
-import { searchResultSchema, type SearchResult } from "../search-result.schema";
+import type { SearchProvider } from "../search-provider";
+import type { SearchParams, SearchResult } from "../search.types";
 
-import type { SearchParams, SearchProvider } from "../types/search-provider";
+const TAVILY_ENDPOINT = "https://api.tavily.com/search";
 
-const TAVILY_API_URL = "https://api.tavily.com/search";
-
-const DEFAULT_TIMEOUT_MS = 15_000;
-
-const MAX_TIMEOUT_MS = 60_000;
-
-const MAX_DESCRIPTION_LENGTH = 5_000;
+const tavilyUrlSchema = z
+  .string()
+  .url()
+  .refine((value) => {
+    const protocol = new URL(value).protocol;
+    return protocol === "http:" || protocol === "https:";
+  });
 
 const tavilyResponseSchema = z.object({
   results: z.array(
     z.object({
-      title: z.string(),
-      url: z.string(),
-      content: z.string().nullish(),
-      published_date: z.string().nullish(),
+      title: z.string().trim().min(1),
+      url: tavilyUrlSchema,
+      content: z.string().nullable().optional(),
+      published_date: z.string().nullable().optional(),
     }),
   ),
 });
 
 export interface TavilySearchProviderOptions {
-  apiKey?: string;
-  timeoutMs?: number;
-  fetch?: typeof globalThis.fetch;
+  apiKey: string;
+  timeoutMs: number;
+  fetchImpl?: typeof fetch;
 }
 
-function parsePublishedDate(value: string | null | undefined): Date | null {
-  if (!value) {
-    return null;
-  }
+type SearchProviderErrorCode =
+  | typeof ERROR_CODES.SEARCH_CONFIGURATION_ERROR
+  | typeof ERROR_CODES.SEARCH_RATE_LIMIT_EXCEEDED
+  | typeof ERROR_CODES.SEARCH_PROVIDER_UNAVAILABLE
+  | typeof ERROR_CODES.SEARCH_TIMEOUT
+  | typeof ERROR_CODES.SEARCH_INVALID_RESPONSE
+  | typeof ERROR_CODES.SEARCH_PROVIDER_ERROR;
 
-  const date = new Date(value);
+const SEARCH_ERROR_STATUS: Record<SearchProviderErrorCode, number> = {
+  [ERROR_CODES.SEARCH_CONFIGURATION_ERROR]: 500,
+  [ERROR_CODES.SEARCH_RATE_LIMIT_EXCEEDED]: 429,
+  [ERROR_CODES.SEARCH_PROVIDER_UNAVAILABLE]: 503,
+  [ERROR_CODES.SEARCH_TIMEOUT]: 504,
+  [ERROR_CODES.SEARCH_INVALID_RESPONSE]: 502,
+  [ERROR_CODES.SEARCH_PROVIDER_ERROR]: 502,
+};
 
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function normalizeUrl(url: string): {
-  url: string;
-  domain: string;
-} | null {
-  try {
-    const parsed = new URL(url);
-
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return null;
-    }
-
-    if (!parsed.hostname) {
-      return null;
-    }
-
-    return {
-      url: parsed.href,
-      domain: parsed.hostname.toLowerCase(),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function parseRetryAfter(value: string | null): number | undefined {
-  if (!value) {
-    return undefined;
-  }
-
-  const seconds = Number(value);
-
-  if (Number.isFinite(seconds) && seconds >= 0) {
-    return seconds * 1000;
-  }
-
-  const retryDate = Date.parse(value);
-
-  if (Number.isNaN(retryDate)) {
-    return undefined;
-  }
-
-  return Math.max(0, retryDate - Date.now());
+function searchError(
+  code: SearchProviderErrorCode,
+  message: string,
+  cause?: unknown,
+): AppError {
+  return new AppError({
+    code,
+    message,
+    statusCode: SEARCH_ERROR_STATUS[code],
+    cause,
+  });
 }
 
 export class TavilySearchProvider implements SearchProvider {
-  readonly name = "tavily";
+  private readonly fetchImpl: typeof fetch;
 
-  private readonly apiKey: string | undefined;
-
-  private readonly timeoutMs: number;
-
-  private readonly fetchImpl: typeof globalThis.fetch;
-
-  constructor(options: TavilySearchProviderOptions = {}) {
-    this.apiKey = options.apiKey ?? process.env.TAVILY_API_KEY;
-
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
-    this.fetchImpl = options.fetch ?? globalThis.fetch;
-
-    if (
-      !Number.isInteger(this.timeoutMs) ||
-      this.timeoutMs < 1 ||
-      this.timeoutMs > MAX_TIMEOUT_MS
-    ) {
-      throw new RangeError(
-        `timeoutMs must be an integer between 1 and ${MAX_TIMEOUT_MS}.`,
-      );
-    }
+  constructor(private readonly options: TavilySearchProviderOptions) {
+    this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  async search(params: SearchParams): Promise<SearchResult[]> {
-    if (!this.apiKey?.trim()) {
-      throw searchErrors.configuration({
-        provider: this.name,
-      });
+  async search({ query, limit }: SearchParams): Promise<SearchResult[]> {
+    if (!this.options.apiKey) {
+      throw searchError(
+        ERROR_CODES.SEARCH_CONFIGURATION_ERROR,
+        "Tavily API key is not configured.",
+      );
     }
-
-    const controller = new AbortController();
-
-    const timeout = setTimeout(() => {
-      controller.abort();
-    }, this.timeoutMs);
 
     let response: Response;
 
     try {
-      response = await this.fetchImpl(TAVILY_API_URL, {
+      response = await this.fetchImpl(TAVILY_ENDPOINT, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${this.apiKey}`,
+          Authorization: `Bearer ${this.options.apiKey}`,
           "Content-Type": "application/json",
-          Accept: "application/json",
         },
         body: JSON.stringify({
-          query: params.query,
+          query,
           search_depth: "basic",
-          max_results: params.limit,
+          max_results: limit,
           include_answer: false,
           include_raw_content: false,
           include_images: false,
         }),
-        signal: controller.signal,
-        cache: "no-store",
+        signal: AbortSignal.timeout(this.options.timeoutMs),
       });
     } catch (error) {
-      clearTimeout(timeout);
-
-      if (controller.signal.aborted) {
-        throw searchErrors.timeout({
-          provider: this.name,
-          cause: error,
-        });
+      if (error instanceof Error && error.name === "TimeoutError") {
+        throw searchError(
+          ERROR_CODES.SEARCH_TIMEOUT,
+          "Tavily search request timed out.",
+          error,
+        );
       }
 
-      throw searchErrors.providerUnavailable({
-        provider: this.name,
-        cause: error,
-      });
+      throw searchError(
+        ERROR_CODES.SEARCH_PROVIDER_UNAVAILABLE,
+        "Unable to connect to Tavily.",
+        error,
+      );
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      throw searchError(
+        ERROR_CODES.SEARCH_CONFIGURATION_ERROR,
+        "Tavily authentication failed. Check your API key.",
+      );
+    }
+
+    if (response.status === 429) {
+      throw searchError(
+        ERROR_CODES.SEARCH_RATE_LIMIT_EXCEEDED,
+        "Tavily rate limit exceeded.",
+      );
+    }
+
+    if (response.status >= 500) {
+      throw searchError(
+        ERROR_CODES.SEARCH_PROVIDER_UNAVAILABLE,
+        "Tavily service is temporarily unavailable.",
+      );
     }
 
     if (!response.ok) {
-      clearTimeout(timeout);
-
-      const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
-
-      if (response.status === 429) {
-        throw searchErrors.rateLimited({
-          provider: this.name,
-          retryAfterMs,
-        });
-      }
-
-      if (response.status === 408 || response.status === 504) {
-        throw searchErrors.timeout({
-          provider: this.name,
-        });
-      }
-
-      if (response.status >= 500) {
-        throw searchErrors.providerUnavailable({
-          provider: this.name,
-        });
-      }
-
-      throw searchErrors.providerError({
-        provider: this.name,
-      });
+      throw searchError(
+        ERROR_CODES.SEARCH_PROVIDER_ERROR,
+        `Tavily search failed with status ${response.status}.`,
+      );
     }
 
-    let rawResponse: unknown;
+    let payload: unknown;
 
     try {
-      rawResponse = await response.json();
+      payload = await response.json();
     } catch (error) {
-      if (controller.signal.aborted) {
-        throw searchErrors.timeout({
-          provider: this.name,
-          cause: error,
-        });
-      }
-
-      throw searchErrors.invalidResponse({
-        provider: this.name,
-        cause: error,
-      });
-    } finally {
-      clearTimeout(timeout);
+      throw searchError(
+        ERROR_CODES.SEARCH_INVALID_RESPONSE,
+        "Tavily returned invalid JSON.",
+        error,
+      );
     }
 
-    const parsedResponse = tavilyResponseSchema.safeParse(rawResponse);
+    const parsed = tavilyResponseSchema.safeParse(payload);
 
-    if (!parsedResponse.success) {
-      throw searchErrors.invalidResponse({
-        provider: this.name,
-        cause: parsedResponse.error,
-      });
+    if (!parsed.success) {
+      throw searchError(
+        ERROR_CODES.SEARCH_INVALID_RESPONSE,
+        "Tavily returned an invalid response structure.",
+        parsed.error,
+      );
     }
 
-    const normalizedResults: SearchResult[] = [];
+    return parsed.data.results.map((result): SearchResult => {
+      const parsedUrl = new URL(result.url);
 
-    for (const result of parsedResponse.data.results) {
-      const normalizedUrl = normalizeUrl(result.url);
+      const publishedAt = result.published_date
+        ? new Date(result.published_date)
+        : null;
 
-      if (!normalizedUrl) {
-        throw searchErrors.invalidResponse({
-          provider: this.name,
-        });
-      }
-
-      const description = result.content?.trim() || null;
-
-      const normalizedResult = {
-        title: result.title.trim(),
-        url: normalizedUrl.url,
-        description: description
-          ? description.slice(0, MAX_DESCRIPTION_LENGTH)
-          : null,
-        domain: normalizedUrl.domain,
-        publishedAt: parsePublishedDate(result.published_date),
-        provider: this.name,
+      return {
+        title: result.title,
+        url: result.url,
+        snippet: result.content?.trim() || null,
+        domain: parsedUrl.hostname.toLowerCase(),
+        publishedAt:
+          publishedAt && !Number.isNaN(publishedAt.getTime())
+            ? publishedAt
+            : null,
       };
-
-      const validatedResult = searchResultSchema.safeParse(normalizedResult);
-
-      if (!validatedResult.success) {
-        throw searchErrors.invalidResponse({
-          provider: this.name,
-          cause: validatedResult.error,
-        });
-      }
-
-      normalizedResults.push(validatedResult.data);
-    }
-
-    if (normalizedResults.length > params.limit) {
-      throw searchErrors.invalidResponse({
-        provider: this.name,
-      });
-    }
-
-    return normalizedResults;
+    });
   }
 }

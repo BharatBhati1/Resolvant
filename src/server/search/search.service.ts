@@ -1,67 +1,85 @@
-import { ERROR_CODES } from "@/lib/errors/error-codes";
+import "server-only";
 
-import { AppError } from "@/server/errors/app-error";
+import type { SearchProvider } from "./search-provider";
+import type { SearchResult } from "./search.types";
 
-import {
-  normalizeSearchProviderError,
-  searchErrors,
-} from "./errors/search.errors";
+import { createSearchProvider } from "./search.factory";
 
-import { searchResultsSchema } from "./search-result.schema";
-import { searchParamsSchema } from "./search.schema";
+export interface SearchServiceOptions {
+  provider?: SearchProvider;
+}
 
-import type { SearchResult } from "./search-result.schema";
-import type { SearchProvider } from "./types/search-provider";
+function canonicaliseUrl(value: string): string | null {
+  try {
+    const url = new URL(value);
 
-export class SearchService {
-  constructor(private readonly provider: SearchProvider) {}
-
-  async search(params: unknown): Promise<SearchResult[]> {
-    // 1. Validate incoming search parameters.
-    const validatedParams = searchParamsSchema.safeParse(params);
-
-    if (!validatedParams.success) {
-      throw new AppError({
-        code: ERROR_CODES.VALIDATION_ERROR,
-        message: "Invalid search parameters.",
-        statusCode: 400,
-        cause: validatedParams.error,
-      });
+    if (!["http:", "https:"].includes(url.protocol)) {
+      return null;
     }
 
-    // 2. Invoke the configured provider.
-    let rawResults: unknown;
+    url.hash = "";
 
-    try {
-      rawResults = await this.provider.search(validatedParams.data);
-    } catch (error) {
-      // Preserve application errors instead of wrapping them.
-      if (error instanceof AppError) {
-        throw error;
+    // Remove common tracking parameters.
+    for (const key of [...url.searchParams.keys()]) {
+      if (
+        key.toLowerCase().startsWith("utm_") ||
+        ["gclid", "fbclid"].includes(key.toLowerCase())
+      ) {
+        url.searchParams.delete(key);
       }
-
-      throw normalizeSearchProviderError(error, this.provider.name);
     }
 
-    // 3. Validate the provider's response.
-    const parsedResults = searchResultsSchema.safeParse(rawResults);
-
-    if (!parsedResults.success) {
-      throw searchErrors.invalidResponse({
-        provider: this.provider.name,
-        cause: parsedResults.error,
-      });
-    }
-
-    // 4. Enforce the requested result limit.
-    if (parsedResults.data.length > validatedParams.data.limit) {
-      throw searchErrors.invalidResponse({
-        provider: this.provider.name,
-        cause: new Error("Provider returned more results than requested."),
-      });
-    }
-
-    // 5. Return normalized results.
-    return parsedResults.data;
+    return url.toString();
+  } catch {
+    return null;
   }
+}
+
+export async function searchWeb(
+  query: string,
+  limit = 5,
+  options: SearchServiceOptions = {},
+): Promise<SearchResult[]> {
+  const normalisedQuery = query.trim();
+
+  if (normalisedQuery.length < 3) {
+    throw new Error("Search query must contain at least 3 characters.");
+  }
+
+  if (!Number.isInteger(limit) || limit < 1 || limit > 20) {
+    throw new Error("Search limit must be between 1 and 20.");
+  }
+
+  const provider = options.provider ?? createSearchProvider();
+
+  const results = await provider.search({
+    query: normalisedQuery,
+    limit,
+  });
+
+  const uniqueResults = new Map<string, SearchResult>();
+
+  for (const result of results) {
+    const canonicalUrl = canonicaliseUrl(result.url);
+
+    if (!canonicalUrl || uniqueResults.has(canonicalUrl)) {
+      continue;
+    }
+
+    const parsedUrl = new URL(canonicalUrl);
+
+    uniqueResults.set(canonicalUrl, {
+      ...result,
+      url: canonicalUrl,
+      title: result.title.trim(),
+      snippet: result.snippet?.trim() || null,
+      domain: parsedUrl.hostname.toLowerCase(),
+    });
+
+    if (uniqueResults.size >= limit) {
+      break;
+    }
+  }
+
+  return [...uniqueResults.values()];
 }
