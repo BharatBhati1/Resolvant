@@ -36,6 +36,13 @@
       "when": 1798294987522,
       "tag": "0004_slow_wasp",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798365082568,
+      "tag": "0005_spicy_snowbird",
+      "breakpoints": true
     }
   ]
 }
