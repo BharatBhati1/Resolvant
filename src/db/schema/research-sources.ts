@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 
 import {
   pgTable,
@@ -10,24 +10,33 @@ import {
   check,
 } from "drizzle-orm/pg-core";
 
-import { researchExecutions } from "./research-executions";
+import { researchProjects } from "./research-projects";
+
+export const sourceStatuses = [
+  "discovered",
+  "fetching",
+  "extracted",
+  "failed",
+] as const;
+
+export type SourceStatus = (typeof sourceStatuses)[number];
 
 export const researchSources = pgTable(
   "research_sources",
   {
     id: uuid("id").defaultRandom().primaryKey(),
 
-    executionId: uuid("execution_id")
+    researchProjectId: uuid("research_project_id")
       .notNull()
-      .references(() => researchExecutions.id, {
+      .references(() => researchProjects.id, {
         onDelete: "cascade",
       }),
-
-    title: text("title").notNull(),
 
     url: text("url").notNull(),
 
     canonicalUrl: text("canonical_url").notNull(),
+
+    title: text("title").notNull(),
 
     domain: text("domain").notNull(),
 
@@ -35,23 +44,36 @@ export const researchSources = pgTable(
 
     publishedAt: timestamp("published_at"),
 
-    discoveredAt: timestamp("discovered_at").defaultNow().notNull(),
+    status: text("status")
+      .$type<SourceStatus>()
+      .notNull()
+      .default("discovered"),
 
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
     check(
-      "research_sources_url_check",
-      sql`${table.url} <> '' AND ${table.canonicalUrl} <> ''`,
+      "research_sources_status_check",
+      sql`${table.status} IN ('discovered', 'fetching', 'extracted', 'failed')`,
     ),
 
-    uniqueIndex("research_sources_execution_canonical_url_unique").on(
-      table.executionId,
+    uniqueIndex("research_sources_project_canonical_unique").on(
+      table.researchProjectId,
       table.canonicalUrl,
     ),
 
-    index("research_sources_execution_id_idx").on(table.executionId),
+    index("research_sources_project_id_idx").on(table.researchProjectId),
 
-    index("research_sources_domain_idx").on(table.domain),
+    index("research_sources_status_idx").on(table.status),
   ],
+);
+
+export const researchSourcesRelations = relations(
+  researchSources,
+  ({ one }) => ({
+    researchProject: one(researchProjects, {
+      fields: [researchSources.researchProjectId],
+      references: [researchProjects.id],
+    }),
+  }),
 );

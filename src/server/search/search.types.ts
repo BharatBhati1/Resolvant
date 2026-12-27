@@ -10,3 +10,7 @@ export interface SearchParams {
   query: string;
   limit: number;
 }
+
+export interface SaveDiscoveredSourceInput extends SearchResult {
+  canonicalUrl: string;
+}
