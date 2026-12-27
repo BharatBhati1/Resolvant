@@ -44,6 +44,16 @@ export const researchSources = pgTable(
 
     publishedAt: timestamp("published_at"),
 
+    extractedContent: text("extracted_content"),
+
+    contentHash: text("content_hash"),
+
+    fetchedAt: timestamp("fetched_at"),
+
+    extractionVersion: text("extraction_version"),
+
+    errorMessage: text("error_message"),
+
     status: text("status")
       .$type<SourceStatus>()
       .notNull()
