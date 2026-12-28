@@ -15,6 +15,13 @@ const eslintConfig = defineConfig([
     },
   },
 
+  {
+    files: ["tests/**/*.test.ts"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
+    },
+  },
+
   globalIgnores([
     ".next/**",
     "out/**",
