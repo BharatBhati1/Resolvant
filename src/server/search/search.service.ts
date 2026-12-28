@@ -8,12 +8,12 @@ import type { SearchProvider } from "./search-provider";
 import type { SearchResult } from "./search.types";
 
 import { createSearchProvider } from "./search.factory";
-import { searchRepository } from "./search.repository";
+import { sourceRepository } from "@/server/sources/source.repository";
 
 export interface SearchServiceOptions {
   provider?: SearchProvider;
   concurrency?: number;
-  repository?: Pick<typeof searchRepository, "saveDiscoveredSources">;
+  repository?: Pick<typeof sourceRepository, "saveDiscoveredSources">;
 }
 
 export interface ResearchSearchResult extends SearchResult {
@@ -249,7 +249,7 @@ export async function searchResearch(
   const results = [...uniqueResults.values()];
 
   // 9. Persist discovered sources.
-  const repository = options.repository ?? searchRepository;
+  const repository = options.repository ?? sourceRepository;
 
   const savedSources = await repository.saveDiscoveredSources(
     researchId,

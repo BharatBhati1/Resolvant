@@ -18,6 +18,16 @@ vi.mock("@/server/search/search.repository", () => ({
   },
 }));
 
+vi.mock("@/server/sources/source.repository", () => ({
+  sourceRepository: {
+    saveDiscoveredSources: vi.fn(),
+    getResearchSources: vi.fn(),
+    getSourceById: vi.fn(),
+    updateSource: vi.fn(),
+    updateSourceStatus: vi.fn(),
+  },
+}));
+
 const mockGetResearchPlan = vi.mocked(getResearchPlan);
 
 const mockSaveDiscoveredSources = vi.mocked(
