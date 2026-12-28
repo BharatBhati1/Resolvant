@@ -1,68 +1,44 @@
 import z from "zod";
 
-export const SOURCE_STATUSES = [
-  "DISCOVERED",
-  "FETCHED",
-  "EXTRACTED",
-  "FAILED",
-] as const;
+export const sourceIdSchema = z.object({
+  sourceId: z.string().uuid(),
+});
 
-export const sourceStatusSchema = z.enum(SOURCE_STATUSES);
-
-export type SourceStatus = z.infer<typeof sourceStatusSchema>;
-
-export const createSourceSchema = z.strictObject({
+export const researchProjectIdSchema = z.object({
   researchProjectId: z.string().uuid(),
-
-  url: z.string().url().max(4096),
-
-  canonicalUrl: z.string().url().max(4096).optional(),
-
-  title: z.string().trim().min(1).max(1000),
-
-  domain: z.string().trim().min(1).max(255),
-
-  description: z.string().max(5000).nullable().default(null),
-
-  publishedAt: z.coerce.date().nullable().default(null),
-
-  provider: z.string().trim().min(1).max(100),
 });
 
-export type CreateSourceInput = z.infer<typeof createSourceSchema>;
-
-export const updateSourceSchema = z.strictObject({
-  canonicalUrl: z.string().url().max(4096).optional(),
-
-  title: z.string().trim().min(1).max(1000).optional(),
-
-  description: z.string().max(5000).nullable().optional(),
-
-  extractedContent: z.string().nullable().optional(),
-
-  publishedAt: z.coerce.date().nullable().optional(),
-
-  fetchedAt: z.coerce.date().nullable().optional(),
-
-  contentHash: z.string().max(128).nullable().optional(),
-
-  status: sourceStatusSchema.optional(),
-
-  errorMessage: z.string().max(2000).nullable().optional(),
-});
-
-export type UpdateSourceInput = z.infer<typeof updateSourceSchema>;
-
-export const sourceIdSchema = z.string().uuid();
-
-export const sourceListQuerySchema = z.strictObject({
+export const processSourcesSchema = z.object({
   researchProjectId: z.string().uuid(),
-
-  status: sourceStatusSchema.optional(),
-
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-
-  offset: z.coerce.number().int().min(0).default(0),
+  concurrency: z.number().int().min(1).max(5).default(3),
 });
 
-export type SourceListQuery = z.infer<typeof sourceListQuerySchema>;
+export const retrySourceSchema = z.object({
+  sourceId: z.string().uuid(),
+});
+
+export const sourceStatusSchema = z.enum([
+  "discovered",
+  "fetching",
+  "extracted",
+  "failed",
+]);
+
+export const sourceRecordSchema = z.object({
+  id: z.string().uuid(),
+  researchProjectId: z.string().uuid(),
+  url: z.string().url(),
+  canonicalUrl: z.string().url(),
+  title: z.string().min(1),
+  domain: z.string().min(1),
+  snippet: z.string().nullable(),
+  status: sourceStatusSchema,
+});
+
+export type ProcessSourcesInput = z.infer<typeof processSourcesSchema>;
+
+export type RetrySourceInput = z.infer<typeof retrySourceSchema>;
+
+export type SourceIdInput = z.infer<typeof sourceIdSchema>;
+
+export type ResearchProjectIdInput = z.infer<typeof researchProjectIdSchema>;

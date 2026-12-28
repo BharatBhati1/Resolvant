@@ -1,272 +1,277 @@
 import "server-only";
 
-import { z } from "zod";
+import { createHash } from "node:crypto";
 
-import { ERROR_CODES } from "@/lib/errors/error-codes";
-import { AppError } from "@/server/errors/app-error";
+import { processSourcesSchema } from "./source.schema";
 
-import type { SearchService } from "@/server/search/search.service";
-import type { SourceRepository } from "./source.repository";
-import type { SearchResult } from "@/server/search/search-result.schema";
+import { EXTRACTION_VERSION, extractContent } from "./content-extractor";
 
-const discoverSourcesSchema = z.strictObject({
-  researchProjectId: z.string().uuid(),
+import { fetchSource } from "./source-fetcher";
 
-  queries: z.array(z.string().trim().min(1).max(1000)).min(1).max(50),
+import { sourceRepository } from "./source.repository";
 
-  resultsPerQuery: z.number().int().min(1).max(20).default(5),
-});
+import type { ProcessSourceResult, ProcessSourcesResult } from "./source.types";
 
-export type DiscoverSourcesInput = z.input<typeof discoverSourcesSchema>;
-
-export interface SourceDiscoveryFailure {
-  query: string;
-  message: string;
-}
-
-export interface SourceDiscoveryResult {
-  queriesExecuted: number;
-  failedQueries: SourceDiscoveryFailure[];
-  resultsFound: number;
-  uniqueResults: number;
-  invalidResults: number;
-  sourcesCreated: number;
-  duplicatesSkipped: number;
-}
+type SourceRepository = Pick<
+  typeof sourceRepository,
+  | "getSourceById"
+  | "getDiscoveredSources"
+  | "markSourceFetching"
+  | "markSourceExtracted"
+  | "markSourceFailed"
+>;
 
 export interface SourceServiceOptions {
-  maxConcurrentQueries?: number;
+  concurrency?: number;
+
+  repository?: SourceRepository;
+
+  fetcher?: typeof fetchSource;
+
+  extractor?: typeof extractContent;
 }
 
-type QueryExecution =
-  | {
-      query: string;
-      results: SearchResult[];
-      error: null;
-    }
-  | {
-      query: string;
-      results: [];
-      error: SourceDiscoveryFailure;
-    };
+const DEFAULT_CONCURRENCY = 3;
 
-function canonicalizeUrl(value: string): string | null {
-  try {
-    const url = new URL(value);
+/**
+ * Calculate a SHA-256 hash of extracted content.
+ *
+ * This allows Phase 7 and future executions
+ * to detect whether webpage content changed.
+ */
+function calculateContentHash(content: string): string {
+  return createHash("sha256").update(content, "utf8").digest("hex");
+}
 
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      return null;
-    }
+/**
+ * Convert unknown errors into safe database messages.
+ */
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message.slice(0, 2000);
+  }
 
-    if (url.username || url.password) {
-      return null;
-    }
+  return "An unknown error occurred while processing the source.";
+}
 
-    // Fragments do not identify separate server resources.
-    url.hash = "";
+/**
+ * Process one discovered source.
+ *
+ * 1. Claim source for processing.
+ * 2. Fetch webpage.
+ * 3. Extract content.
+ * 4. Calculate content hash.
+ * 5. Save extracted content.
+ * 6. Record failures independently.
+ */
+async function processSingleSource(
+  sourceId: string,
+  dependencies: {
+    repository: SourceRepository;
+    fetcher: typeof fetchSource;
+    extractor: typeof extractContent;
+  },
+): Promise<ProcessSourceResult | null> {
+  const { repository, fetcher, extractor } = dependencies;
 
-    return url.toString();
-  } catch {
+  // Atomically claim the source.
+  const source = await repository.markSourceFetching(sourceId);
+
+  // Another execution may already own this source.
+  if (!source) {
     return null;
   }
-}
 
-function getSafeErrorMessage(error: unknown): string {
-  if (error instanceof AppError) {
-    return error.message;
-  }
+  try {
+    // Fetch the actual webpage.
+    const fetched = await fetcher(source.url);
 
-  return "The search query could not be completed.";
-}
+    // Extract useful research content.
+    const extracted = extractor(fetched.html, fetched.url);
 
-export class SourceService {
-  private readonly maxConcurrentQueries: number;
+    // Calculate a stable content fingerprint.
+    const contentHash = calculateContentHash(extracted.content);
 
-  constructor(
-    private readonly searchService: Pick<SearchService, "search">,
-    private readonly sourceRepository: Pick<SourceRepository, "create">,
-    options: SourceServiceOptions = {},
-  ) {
-    this.maxConcurrentQueries = options.maxConcurrentQueries ?? 3;
+    // Persist extracted content.
+    const updated = await repository.markSourceExtracted(source.id, {
+      title: extracted.title,
+      extractedContent: extracted.content,
+      contentHash,
+      fetchedAt: new Date(),
+      extractionVersion: EXTRACTION_VERSION,
+    });
 
-    if (
-      !Number.isInteger(this.maxConcurrentQueries) ||
-      this.maxConcurrentQueries < 1 ||
-      this.maxConcurrentQueries > 10
-    ) {
-      throw new RangeError(
-        "maxConcurrentQueries must be an integer between 1 and 10.",
+    if (!updated) {
+      throw new Error(
+        "Source status changed before extraction could be saved.",
       );
-    }
-  }
-
-  async discoverSources(
-    input: DiscoverSourcesInput,
-  ): Promise<SourceDiscoveryResult> {
-    const parsed = discoverSourcesSchema.safeParse(input);
-
-    if (!parsed.success) {
-      throw new AppError({
-        code: ERROR_CODES.VALIDATION_ERROR,
-        message: "Invalid source discovery input.",
-        statusCode: 400,
-        cause: parsed.error,
-      });
-    }
-
-    const validatedInput = parsed.data;
-
-    const { researchProjectId, queries, resultsPerQuery } = validatedInput;
-
-    const uniqueQueries = [...new Set(queries)];
-
-    const searchResults = await this.executeQueries(
-      uniqueQueries,
-      resultsPerQuery,
-    );
-
-    const failedQueries: SourceDiscoveryFailure[] = [];
-    const successfulResults: SearchResult[] = [];
-
-    let queriesExecuted = 0;
-
-    for (const result of searchResults) {
-      if (result.error) {
-        failedQueries.push(result.error);
-        continue;
-      }
-
-      queriesExecuted++;
-      successfulResults.push(...result.results);
-    }
-
-    if (queriesExecuted === 0) {
-      throw new AppError({
-        code: ERROR_CODES.EXTERNAL_SERVICE_ERROR,
-        message: "All search queries failed.",
-        statusCode: 502,
-        cause: failedQueries,
-      });
-    }
-
-    const resultsFound = successfulResults.length;
-
-    const uniqueResults = new Map<string, (typeof successfulResults)[number]>();
-
-    let invalidResults = 0;
-
-    for (const result of successfulResults) {
-      const canonicalUrl = canonicalizeUrl(result.url);
-
-      if (!canonicalUrl) {
-        invalidResults++;
-        continue;
-      }
-
-      if (!uniqueResults.has(canonicalUrl)) {
-        uniqueResults.set(canonicalUrl, result);
-      }
-    }
-
-    let sourcesCreated = 0;
-    let duplicatesSkipped = 0;
-
-    try {
-      for (const [canonicalUrl, result] of uniqueResults) {
-        const source = await this.sourceRepository.create({
-          researchProjectId,
-          url: result.url,
-          canonicalUrl,
-          title: result.title,
-          domain: new URL(canonicalUrl).hostname,
-          description: result.description,
-          publishedAt: result.publishedAt,
-          provider: result.provider,
-        });
-
-        if (source) {
-          sourcesCreated++;
-        } else {
-          duplicatesSkipped++;
-        }
-      }
-    } catch (error) {
-      throw new AppError({
-        code: ERROR_CODES.INTERNAL_SERVER_ERROR,
-        message: "Failed to persist discovered sources.",
-        statusCode: 500,
-        cause: error,
-      });
     }
 
     return {
-      queriesExecuted,
-      failedQueries,
-      resultsFound,
-      uniqueResults: uniqueResults.size,
-      invalidResults,
-      sourcesCreated,
-      duplicatesSkipped,
+      sourceId: source.id,
+      status: "extracted",
+      title: extracted.title,
+      contentHash,
+    };
+  } catch (error) {
+    const errorMessage = getErrorMessage(error);
+
+    // Save the failure without stopping other sources.
+    await repository.markSourceFailed(source.id, errorMessage);
+
+    return {
+      sourceId: source.id,
+      status: "failed",
+      errorMessage,
+    };
+  }
+}
+
+/**
+ * Process multiple sources with bounded concurrency.
+ *
+ * Each source is processed independently.
+ * One source failure does not stop other sources.
+ */
+async function processSourceBatch(
+  sourceIds: string[],
+  concurrency: number,
+  dependencies: {
+    repository: SourceRepository;
+    fetcher: typeof fetchSource;
+    extractor: typeof extractContent;
+  },
+): Promise<ProcessSourceResult[]> {
+  const results: ProcessSourceResult[] = [];
+
+  let nextIndex = 0;
+
+  async function worker(): Promise<void> {
+    while (true) {
+      const index = nextIndex++;
+
+      if (index >= sourceIds.length) {
+        return;
+      }
+
+      const sourceId = sourceIds[index];
+
+      if (!sourceId) {
+        continue;
+      }
+
+      try {
+        const result = await processSingleSource(sourceId, dependencies);
+
+        if (result) {
+          results.push(result);
+        }
+      } catch (error) {
+        // Database/claim failures are isolated too.
+        results.push({
+          sourceId,
+          status: "failed",
+          errorMessage: getErrorMessage(error),
+        });
+      }
+    }
+  }
+
+  const workerCount = Math.min(concurrency, sourceIds.length);
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  return results;
+}
+
+/**
+ * Discover sources waiting for extraction and process them.
+ *
+ * This function is called after search discovery
+ * has persisted the search results.
+ */
+export async function processDiscoveredSources(
+  researchProjectId: string,
+  options: SourceServiceOptions = {},
+): Promise<ProcessSourcesResult> {
+  const input = processSourcesSchema.parse({
+    researchProjectId,
+    concurrency: options.concurrency ?? DEFAULT_CONCURRENCY,
+  });
+
+  const repository = options.repository ?? sourceRepository;
+
+  const fetcher = options.fetcher ?? fetchSource;
+
+  const extractor = options.extractor ?? extractContent;
+
+  // Retrieve all newly discovered sources.
+  const sources = await repository.getDiscoveredSources(
+    input.researchProjectId,
+  );
+
+  if (sources.length === 0) {
+    return {
+      researchProjectId: input.researchProjectId,
+      totalSources: 0,
+      extractedSources: 0,
+      failedSources: 0,
+      results: [],
     };
   }
 
-  private async executeQueries(
-    queries: string[],
-    limit: number,
-  ): Promise<QueryExecution[]> {
-    const results: Array<QueryExecution | undefined> = new Array(
-      queries.length,
-    );
+  // Process sources independently.
+  const results = await processSourceBatch(
+    sources.map((source) => source.id),
+    input.concurrency,
+    {
+      repository,
+      fetcher,
+      extractor,
+    },
+  );
 
-    let nextIndex = 0;
+  return {
+    researchProjectId: input.researchProjectId,
+    totalSources: sources.length,
+    extractedSources: results.filter((result) => result.status === "extracted")
+      .length,
+    failedSources: results.filter((result) => result.status === "failed")
+      .length,
+    results,
+  };
+}
 
-    const workers = Array.from(
-      {
-        length: Math.min(this.maxConcurrentQueries, queries.length),
-      },
-      async () => {
-        while (true) {
-          const index = nextIndex++;
+/**
+ * Retry extraction for one failed source.
+ *
+ * Does not execute the entire research plan again.
+ */
+export async function retrySourceExtraction(
+  sourceId: string,
+  options: SourceServiceOptions = {},
+): Promise<ProcessSourceResult> {
+  const repository = options.repository ?? sourceRepository;
 
-          if (index >= queries.length) {
-            return;
-          }
+  const source = await repository.getSourceById(sourceId);
 
-          const query = queries[index];
-
-          if (!query) {
-            continue;
-          }
-
-          try {
-            const searchResults = await this.searchService.search({
-              query,
-              limit,
-            });
-
-            results[index] = {
-              query,
-              results: searchResults,
-              error: null,
-            };
-          } catch (error) {
-            results[index] = {
-              query,
-              results: [],
-              error: {
-                query,
-                message: getSafeErrorMessage(error),
-              },
-            };
-          }
-        }
-      },
-    );
-
-    await Promise.all(workers);
-
-    return results.filter(
-      (result): result is QueryExecution => result !== undefined,
-    );
+  if (!source) {
+    throw new Error("Research source was not found.");
   }
+
+  if (source.status !== "failed") {
+    throw new Error("Only failed sources can be retried.");
+  }
+
+  const result = await processSingleSource(source.id, {
+    repository,
+    fetcher: options.fetcher ?? fetchSource,
+    extractor: options.extractor ?? extractContent,
+  });
+
+  if (!result) {
+    throw new Error("Source is already being processed or its status changed.");
+  }
+
+  return result;
 }

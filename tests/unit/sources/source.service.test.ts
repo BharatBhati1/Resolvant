@@ -1,481 +1,439 @@
-import { describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ERROR_CODES } from "@/lib/errors/error-codes";
-import { SourceService } from "@/server/sources/source.service";
-import type { SourceRepository } from "@/server/sources/source.repository";
-import type { SearchService } from "@/server/search/search.service";
-import type { SearchResult } from "@/server/search/search-result.schema";
+import {
+  processDiscoveredSources,
+  retrySourceExtraction,
+} from "@/server/sources/source.service";
 
-const createSearchResult = (
-  overrides: Partial<SearchResult> = {},
-): SearchResult => ({
-  title: "Example documentation",
-  url: "https://example.com/docs",
-  description: "Example documentation page.",
+import type { FetchedSource } from "@/server/sources/source-fetcher";
+
+import type { ExtractedContent } from "@/server/sources/content-extractor";
+
+import { EXTRACTION_VERSION } from "@/server/sources/content-extractor";
+
+import { sourceRepository } from "@/server/sources/source.repository";
+
+vi.mock("@/server/sources/source.repository", () => ({
+  sourceRepository: {
+    getSourceById: vi.fn(),
+    getDiscoveredSources: vi.fn(),
+    markSourceFetching: vi.fn(),
+    markSourceExtracted: vi.fn(),
+    markSourceFailed: vi.fn(),
+  },
+}));
+
+const mockRepository = vi.mocked(sourceRepository);
+
+const RESEARCH_PROJECT_ID = randomUUID();
+
+const createSource = (overrides = {}) => ({
+  id: "source-123",
+  researchProjectId: RESEARCH_PROJECT_ID,
+  url: "https://example.com/article",
+  canonicalUrl: "https://example.com/article",
+  title: "Example Article",
   domain: "example.com",
+  snippet: "Example snippet",
   publishedAt: null,
-  provider: "test-provider",
+  extractedContent: null,
+  contentHash: null,
+  fetchedAt: null,
+  extractionVersion: null,
+  errorMessage: null,
+  status: "discovered" as const,
+  createdAt: new Date(),
   ...overrides,
 });
 
-function createSearchService(
-  search: (params: { query: string; limit: number }) => Promise<SearchResult[]>,
-): Pick<SearchService, "search"> {
-  return { search };
-}
+const createFetchedSource = (
+  overrides: Partial<FetchedSource> = {},
+): FetchedSource => ({
+  url: "https://example.com/article",
+  html: "<html><body>Example article content</body></html>",
+  statusCode: 200,
+  contentType: "text/html",
+  ...overrides,
+});
 
-function createSourceRepository(
-  create: (
-    input: Record<string, unknown>,
-  ) => Promise<Record<string, unknown> | null>,
-): Pick<SourceRepository, "create"> {
-  return { create } as unknown as Pick<SourceRepository, "create">;
-}
+const createExtractedContent = (
+  overrides: Partial<ExtractedContent> = {},
+): ExtractedContent => ({
+  title: "Extracted Article",
+  content: "This is extracted research content.",
+  headings: ["Introduction"],
+  paragraphs: ["This is extracted research content."],
+  lists: [],
+  canonicalUrl: "https://example.com/article",
+  author: "Example Author",
+  publishedAt: null,
+  description: "Example description",
+  ...overrides,
+});
 
-describe("SourceService", () => {
-  describe("successful discovery", () => {
-    it("persists sources from a single successful query", async () => {
-      const results = [createSearchResult()];
-      const searchService = createSearchService(vi.fn(async () => results));
-      const created: Array<Record<string, unknown>> = [];
-      const sourceRepository = createSourceRepository(
-        vi.fn(async (input) => {
-          created.push(input);
-          return { id: "src-1" };
-        }),
-      );
+describe("processDiscoveredSources", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
 
-      const service = new SourceService(searchService, sourceRepository);
+    mockRepository.getDiscoveredSources.mockResolvedValue([
+      createSource(),
+    ] as Awaited<ReturnType<typeof sourceRepository.getDiscoveredSources>>);
 
-      const result = await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["test query"],
-      });
+    mockRepository.markSourceFetching.mockResolvedValue(
+      createSource({
+        status: "fetching",
+      }) as Awaited<ReturnType<typeof sourceRepository.markSourceFetching>>,
+    );
 
-      expect(result.sourcesCreated).toBe(1);
-      expect(result.duplicatesSkipped).toBe(0);
-      expect(result.resultsFound).toBe(1);
-      expect(result.uniqueResults).toBe(1);
-      expect(result.queriesExecuted).toBe(1);
-      expect(created).toHaveLength(1);
-      expect(created[0]!.url).toBe("https://example.com/docs");
+    mockRepository.markSourceExtracted.mockImplementation(
+      async (sourceId, data) =>
+        createSource({
+          id: sourceId,
+          title: data.title,
+          extractedContent: data.extractedContent,
+          contentHash: data.contentHash,
+          fetchedAt: data.fetchedAt,
+          extractionVersion: data.extractionVersion,
+          status: "extracted",
+        }) as Awaited<ReturnType<typeof sourceRepository.markSourceExtracted>>,
+    );
+
+    mockRepository.markSourceFailed.mockResolvedValue(
+      createSource({
+        status: "failed",
+      }) as Awaited<ReturnType<typeof sourceRepository.markSourceFailed>>,
+    );
+  });
+
+  it("processes discovered sources successfully", async () => {
+    const fetcher = vi.fn().mockResolvedValue(createFetchedSource());
+
+    const extractor = vi.fn().mockReturnValue(createExtractedContent());
+
+    const result = await processDiscoveredSources(RESEARCH_PROJECT_ID, {
+      fetcher,
+      extractor,
     });
 
-    it("collects results from multiple successful queries", async () => {
-      const searchService = createSearchService(
-        vi.fn(async ({ query }) => {
-          if (query === "query one") {
-            return [
-              createSearchResult({
-                title: "Result A",
-                url: "https://a.com/page",
-                domain: "a.com",
-              }),
-            ];
-          }
-          return [
-            createSearchResult({
-              title: "Result B",
-              url: "https://b.com/page",
-              domain: "b.com",
-            }),
-          ];
+    expect(result.researchProjectId).toBe(RESEARCH_PROJECT_ID);
+    expect(result.totalSources).toBe(1);
+    expect(result.extractedSources).toBe(1);
+    expect(result.failedSources).toBe(0);
+
+    expect(fetcher).toHaveBeenCalledWith("https://example.com/article");
+
+    expect(extractor).toHaveBeenCalledWith(
+      expect.any(String),
+      "https://example.com/article",
+    );
+  });
+
+  it("claims the source before fetching", async () => {
+    const fetcher = vi.fn().mockResolvedValue(createFetchedSource());
+
+    await processDiscoveredSources(RESEARCH_PROJECT_ID, {
+      fetcher,
+      extractor: vi.fn().mockReturnValue(createExtractedContent()),
+    });
+
+    expect(mockRepository.markSourceFetching).toHaveBeenCalledWith(
+      "source-123",
+    );
+
+    expect(
+      mockRepository.markSourceFetching.mock.invocationCallOrder[0],
+    ).toBeLessThan(fetcher.mock.invocationCallOrder[0] ?? Infinity);
+  });
+
+  it("saves extracted content and SHA-256 hash", async () => {
+    const content = "This is extracted research content.";
+
+    const result = await processDiscoveredSources(RESEARCH_PROJECT_ID, {
+      fetcher: vi.fn().mockResolvedValue(createFetchedSource()),
+      extractor: vi.fn().mockReturnValue(
+        createExtractedContent({
+          content,
         }),
-      );
-      const sourceRepository = createSourceRepository(
-        vi.fn(async () => ({ id: "src" })),
-      );
+      ),
+    });
 
-      const service = new SourceService(searchService, sourceRepository);
+    const expectedHash = await import("node:crypto").then(({ createHash }) =>
+      createHash("sha256").update(content, "utf8").digest("hex"),
+    );
 
-      const result = await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["query one", "query two"],
-      });
+    expect(mockRepository.markSourceExtracted).toHaveBeenCalledWith(
+      "source-123",
+      expect.objectContaining({
+        title: "Extracted Article",
+        extractedContent: content,
+        contentHash: expectedHash,
+        extractionVersion: EXTRACTION_VERSION,
+        fetchedAt: expect.any(Date),
+      }),
+    );
 
-      expect(result.queriesExecuted).toBe(2);
-      expect(result.resultsFound).toBe(2);
-      expect(result.uniqueResults).toBe(2);
-      expect(result.sourcesCreated).toBe(2);
+    expect(result.results[0]?.contentHash).toBe(expectedHash);
+  });
+
+  it("returns zero counts when no sources are discovered", async () => {
+    mockRepository.getDiscoveredSources.mockResolvedValue([]);
+
+    const fetcher = vi.fn();
+
+    const result = await processDiscoveredSources(RESEARCH_PROJECT_ID, {
+      fetcher,
+    });
+
+    expect(result.totalSources).toBe(0);
+    expect(result.extractedSources).toBe(0);
+    expect(result.failedSources).toBe(0);
+    expect(result.results).toEqual([]);
+
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("marks sources as failed when fetching fails", async () => {
+    const fetcher = vi.fn().mockRejectedValue(new Error("Network unavailable"));
+
+    const result = await processDiscoveredSources(RESEARCH_PROJECT_ID, {
+      fetcher,
+    });
+
+    expect(result.failedSources).toBe(1);
+    expect(result.extractedSources).toBe(0);
+
+    expect(mockRepository.markSourceFailed).toHaveBeenCalledWith(
+      "source-123",
+      "Network unavailable",
+    );
+
+    expect(result.results[0]).toMatchObject({
+      sourceId: "source-123",
+      status: "failed",
+      errorMessage: "Network unavailable",
     });
   });
 
-  describe("deduplication", () => {
-    it("inserts only one source for duplicate URLs across queries", async () => {
-      const searchService = createSearchService(
-        vi.fn(async () => [
-          createSearchResult({
-            url: "https://example.com/same",
-            domain: "example.com",
-          }),
-        ]),
-      );
-      const create = vi.fn(async () => ({ id: "src-1" }));
-      const sourceRepository = createSourceRepository(create);
-
-      const service = new SourceService(searchService, sourceRepository);
-
-      const result = await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["query one", "query two"],
-      });
-
-      expect(result.uniqueResults).toBe(1);
-      expect(result.sourcesCreated).toBe(1);
-      expect(create).toHaveBeenCalledTimes(1);
+  it("marks sources as failed when extraction fails", async () => {
+    const result = await processDiscoveredSources(RESEARCH_PROJECT_ID, {
+      fetcher: vi.fn().mockResolvedValue(createFetchedSource()),
+      extractor: vi.fn().mockImplementation(() => {
+        throw new Error("Extraction failed");
+      }),
     });
 
-    it("skips duplicates when the repository returns null", async () => {
-      const searchService = createSearchService(
-        vi.fn(async () => [createSearchResult()]),
-      );
-      const sourceRepository = createSourceRepository(vi.fn(async () => null));
+    expect(result.failedSources).toBe(1);
 
-      const service = new SourceService(searchService, sourceRepository);
+    expect(mockRepository.markSourceFailed).toHaveBeenCalledWith(
+      "source-123",
+      "Extraction failed",
+    );
+  });
 
-      const result = await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["test query"],
-      });
+  it("does not process sources already claimed by another worker", async () => {
+    mockRepository.markSourceFetching.mockImplementation(async () => null);
 
-      expect(result.sourcesCreated).toBe(0);
-      expect(result.duplicatesSkipped).toBe(1);
+    const fetcher = vi.fn();
+
+    const result = await processDiscoveredSources(RESEARCH_PROJECT_ID, {
+      fetcher,
     });
 
-    it("executes duplicate input queries only once", async () => {
-      const search = vi.fn(async () => [createSearchResult()]);
-      const searchService = createSearchService(search);
-      const sourceRepository = createSourceRepository(
-        vi.fn(async () => ({ id: "src-1" })),
-      );
+    expect(result.totalSources).toBe(1);
+    expect(result.extractedSources).toBe(0);
+    expect(result.failedSources).toBe(0);
+    expect(result.results).toEqual([]);
 
-      const service = new SourceService(searchService, sourceRepository);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 
-      await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["same query", "same query", "same query"],
-      });
+  it("marks the source as failed if extracted content cannot be saved", async () => {
+    mockRepository.markSourceExtracted.mockImplementation(async () => null);
 
-      expect(search).toHaveBeenCalledTimes(1);
+    const result = await processDiscoveredSources(RESEARCH_PROJECT_ID, {
+      fetcher: vi.fn().mockResolvedValue(createFetchedSource()),
+      extractor: vi.fn().mockReturnValue(createExtractedContent()),
     });
 
-    it("allows the same canonical URL in different research projects", async () => {
-      const searchService = createSearchService(
-        vi.fn(async () => [createSearchResult()]),
-      );
-      const createdInputs: Array<Record<string, unknown>> = [];
-      const sourceRepository = createSourceRepository(
-        vi.fn(async (input) => {
-          createdInputs.push(input);
-          return { id: "src-1" };
-        }),
-      );
+    expect(result.failedSources).toBe(1);
 
-      const service = new SourceService(searchService, sourceRepository);
+    expect(mockRepository.markSourceFailed).toHaveBeenCalledWith(
+      "source-123",
+      "Source status changed before extraction could be saved.",
+    );
+  });
 
-      const projectA = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
-      const projectB = "b2c3d4e5-f6a7-8901-bcde-f12345678901";
+  it("validates concurrency", async () => {
+    await expect(
+      processDiscoveredSources(RESEARCH_PROJECT_ID, {
+        concurrency: 10,
+      }),
+    ).rejects.toThrow();
 
-      await service.discoverSources({
-        researchProjectId: projectA,
-        queries: ["test"],
-      });
+    expect(mockRepository.getDiscoveredSources).not.toHaveBeenCalled();
+  });
 
-      await service.discoverSources({
-        researchProjectId: projectB,
-        queries: ["test"],
-      });
+  it("handles multiple sources", async () => {
+    mockRepository.getDiscoveredSources.mockResolvedValue([
+      createSource({ id: "source-1" }),
+      createSource({ id: "source-2" }),
+      createSource({ id: "source-3" }),
+    ] as Awaited<ReturnType<typeof sourceRepository.getDiscoveredSources>>);
 
-      expect(createdInputs).toHaveLength(2);
-      expect(createdInputs[0]!.researchProjectId).toBe(projectA);
-      expect(createdInputs[1]!.researchProjectId).toBe(projectB);
+    mockRepository.markSourceFetching.mockImplementation(
+      async (id) =>
+        createSource({
+          id,
+          status: "fetching",
+        }) as Awaited<ReturnType<typeof sourceRepository.markSourceFetching>>,
+    );
+
+    const result = await processDiscoveredSources(RESEARCH_PROJECT_ID, {
+      concurrency: 2,
+      fetcher: vi.fn().mockResolvedValue(createFetchedSource()),
+      extractor: vi.fn().mockReturnValue(createExtractedContent()),
+    });
+
+    expect(result.totalSources).toBe(3);
+    expect(result.extractedSources).toBe(3);
+    expect(result.failedSources).toBe(0);
+  });
+
+  it("continues processing when one source fails", async () => {
+    mockRepository.getDiscoveredSources.mockResolvedValue([
+      createSource({ id: "source-1" }),
+      createSource({ id: "source-2" }),
+    ] as Awaited<ReturnType<typeof sourceRepository.getDiscoveredSources>>);
+
+    mockRepository.markSourceFetching.mockImplementation(
+      async (id) =>
+        createSource({
+          id,
+          status: "fetching",
+        }) as Awaited<ReturnType<typeof sourceRepository.markSourceFetching>>,
+    );
+
+    const fetcher = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Network unavailable"))
+      .mockResolvedValueOnce(createFetchedSource());
+
+    const result = await processDiscoveredSources(RESEARCH_PROJECT_ID, {
+      concurrency: 1,
+      fetcher,
+      extractor: vi.fn().mockReturnValue(createExtractedContent()),
+    });
+
+    expect(result.totalSources).toBe(2);
+    expect(result.failedSources).toBe(1);
+    expect(result.extractedSources).toBe(1);
+  });
+
+  it("isolates source claim failures", async () => {
+    mockRepository.getDiscoveredSources.mockResolvedValue([
+      createSource(),
+    ] as Awaited<ReturnType<typeof sourceRepository.getDiscoveredSources>>);
+
+    mockRepository.markSourceFetching.mockRejectedValue(
+      new Error("Database unavailable"),
+    );
+
+    const result = await processDiscoveredSources(RESEARCH_PROJECT_ID);
+
+    expect(result.failedSources).toBe(1);
+
+    expect(result.results[0]).toMatchObject({
+      sourceId: "source-123",
+      status: "failed",
+      errorMessage: "Database unavailable",
+    });
+  });
+});
+
+describe("retrySourceExtraction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    mockRepository.getSourceById.mockResolvedValue(
+      createSource({
+        status: "failed",
+      }) as Awaited<ReturnType<typeof sourceRepository.getSourceById>>,
+    );
+
+    mockRepository.markSourceFetching.mockResolvedValue(
+      createSource({
+        status: "fetching",
+      }) as Awaited<ReturnType<typeof sourceRepository.markSourceFetching>>,
+    );
+
+    mockRepository.markSourceExtracted.mockImplementation(
+      async (sourceId, data) =>
+        createSource({
+          id: sourceId,
+          title: data.title,
+          status: "extracted",
+        }) as Awaited<ReturnType<typeof sourceRepository.markSourceExtracted>>,
+    );
+  });
+
+  it("retries a failed source successfully", async () => {
+    const result = await retrySourceExtraction("source-123", {
+      fetcher: vi.fn().mockResolvedValue(createFetchedSource()),
+      extractor: vi.fn().mockReturnValue(createExtractedContent()),
+    });
+
+    expect(mockRepository.getSourceById).toHaveBeenCalledWith("source-123");
+
+    expect(result).toMatchObject({
+      sourceId: "source-123",
+      status: "extracted",
+      title: "Extracted Article",
     });
   });
 
-  describe("query failures", () => {
-    it("continues other queries when one fails", async () => {
-      const searchService = createSearchService(
-        vi.fn(async ({ query }) => {
-          if (query === "failing query") {
-            throw new Error("Provider down");
-          }
-          return [
-            createSearchResult({
-              url: "https://ok.com/page",
-              domain: "ok.com",
-            }),
-          ];
-        }),
-      );
-      const sourceRepository = createSourceRepository(
-        vi.fn(async () => ({ id: "src-1" })),
-      );
+  it("throws when the source does not exist", async () => {
+    mockRepository.getSourceById.mockResolvedValue(null);
 
-      const service = new SourceService(searchService, sourceRepository);
-
-      const result = await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["failing query", "working query"],
-      });
-
-      expect(result.queriesExecuted).toBe(1);
-      expect(result.failedQueries).toHaveLength(1);
-      expect(result.failedQueries[0]!.query).toBe("failing query");
-      expect(result.sourcesCreated).toBe(1);
-    });
-
-    it("throws AppError 502 when all queries fail", async () => {
-      const searchService = createSearchService(
-        vi.fn(async () => {
-          throw new Error("All providers down");
-        }),
-      );
-      const sourceRepository = createSourceRepository(
-        vi.fn(async () => ({ id: "src" })),
-      );
-
-      const service = new SourceService(searchService, sourceRepository);
-
-      await expect(
-        service.discoverSources({
-          researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-          queries: ["query one", "query two"],
-        }),
-      ).rejects.toMatchObject({
-        code: ERROR_CODES.EXTERNAL_SERVICE_ERROR,
-        statusCode: 502,
-      });
-    });
+    await expect(retrySourceExtraction("missing-source")).rejects.toThrow(
+      "Research source was not found.",
+    );
   });
 
-  describe("URL canonicalization", () => {
-    it("rejects results with invalid URLs", async () => {
-      const searchService = createSearchService(
-        vi.fn(async () => [
-          createSearchResult({
-            url: "not-a-url",
-            domain: "not-a-url",
-          }),
-        ]),
-      );
-      const create = vi.fn(async () => ({ id: "src" }));
-      const sourceRepository = createSourceRepository(create);
+  it("rejects retrying a source that is not failed", async () => {
+    mockRepository.getSourceById.mockResolvedValue(
+      createSource({
+        status: "extracted",
+      }) as Awaited<ReturnType<typeof sourceRepository.getSourceById>>,
+    );
 
-      const service = new SourceService(searchService, sourceRepository);
-
-      const result = await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["test"],
-      });
-
-      expect(result.invalidResults).toBe(1);
-      expect(result.uniqueResults).toBe(0);
-      expect(result.sourcesCreated).toBe(0);
-      expect(create).not.toHaveBeenCalled();
-    });
-
-    it("removes fragments during canonicalization", async () => {
-      const searchService = createSearchService(
-        vi.fn(async () => [
-          createSearchResult({
-            url: "https://example.com/page#section",
-            domain: "example.com",
-          }),
-        ]),
-      );
-      const createdInputs: Array<Record<string, unknown>> = [];
-      const sourceRepository = createSourceRepository(
-        vi.fn(async (input) => {
-          createdInputs.push(input);
-          return { id: "src-1" };
-        }),
-      );
-
-      const service = new SourceService(searchService, sourceRepository);
-
-      const result = await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["test"],
-      });
-
-      expect(result.sourcesCreated).toBe(1);
-      expect(createdInputs[0]!.canonicalUrl).toBe("https://example.com/page");
-    });
-
-    it("rejects unsupported protocols", async () => {
-      const searchService = createSearchService(
-        vi.fn(async () => [
-          createSearchResult({
-            url: "ftp://example.com/file",
-            domain: "example.com",
-          }),
-        ]),
-      );
-      const create = vi.fn(async () => ({ id: "src" }));
-      const sourceRepository = createSourceRepository(create);
-
-      const service = new SourceService(searchService, sourceRepository);
-
-      const result = await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["test"],
-      });
-
-      expect(result.invalidResults).toBe(1);
-      expect(result.sourcesCreated).toBe(0);
-      expect(create).not.toHaveBeenCalled();
-    });
-
-    it("treats URLs differing only by fragment as duplicates", async () => {
-      const searchService = createSearchService(
-        vi.fn(async ({ query }) => {
-          if (query === "first") {
-            return [
-              createSearchResult({
-                url: "https://example.com/page",
-                domain: "example.com",
-              }),
-            ];
-          }
-          return [
-            createSearchResult({
-              url: "https://example.com/page#anchor",
-              domain: "example.com",
-            }),
-          ];
-        }),
-      );
-      const create = vi.fn(async () => ({ id: "src-1" }));
-      const sourceRepository = createSourceRepository(create);
-
-      const service = new SourceService(searchService, sourceRepository);
-
-      const result = await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["first", "second"],
-      });
-
-      expect(result.uniqueResults).toBe(1);
-      expect(result.sourcesCreated).toBe(1);
-      expect(create).toHaveBeenCalledTimes(1);
-    });
+    await expect(retrySourceExtraction("source-123")).rejects.toThrow(
+      "Only failed sources can be retried.",
+    );
   });
 
-  describe("repository failures", () => {
-    it("throws AppError 500 when the repository fails", async () => {
-      const searchService = createSearchService(
-        vi.fn(async () => [createSearchResult()]),
-      );
-      const sourceRepository = createSourceRepository(
-        vi.fn(async () => {
-          throw new Error("DB connection lost");
-        }),
-      );
+  it("rejects retry when another worker claims the source", async () => {
+    mockRepository.markSourceFetching.mockImplementation(async () => null);
 
-      const service = new SourceService(searchService, sourceRepository);
-
-      await expect(
-        service.discoverSources({
-          researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-          queries: ["test"],
-        }),
-      ).rejects.toMatchObject({
-        code: ERROR_CODES.INTERNAL_SERVER_ERROR,
-        statusCode: 500,
-      });
-    });
+    await expect(retrySourceExtraction("source-123")).rejects.toThrow(
+      "Source is already being processed or its status changed.",
+    );
   });
 
-  describe("input validation", () => {
-    it("rejects an invalid research project ID", async () => {
-      const searchService = createSearchService(vi.fn(async () => []));
-      const sourceRepository = createSourceRepository(
-        vi.fn(async () => ({ id: "src" })),
-      );
-
-      const service = new SourceService(searchService, sourceRepository);
-
-      await expect(
-        service.discoverSources({
-          researchProjectId: "not-a-uuid",
-          queries: ["test"],
-        }),
-      ).rejects.toMatchObject({
-        code: ERROR_CODES.VALIDATION_ERROR,
-        statusCode: 400,
-      });
+  it("marks the retried source as failed when fetching fails", async () => {
+    const result = await retrySourceExtraction("source-123", {
+      fetcher: vi.fn().mockRejectedValue(new Error("Retry failed")),
     });
 
-    it("rejects empty queries array", async () => {
-      const searchService = createSearchService(vi.fn(async () => []));
-      const sourceRepository = createSourceRepository(
-        vi.fn(async () => ({ id: "src" })),
-      );
-
-      const service = new SourceService(searchService, sourceRepository);
-
-      await expect(
-        service.discoverSources({
-          researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-          queries: [],
-        }),
-      ).rejects.toMatchObject({
-        code: ERROR_CODES.VALIDATION_ERROR,
-        statusCode: 400,
-      });
-    });
-  });
-
-  describe("concurrency", () => {
-    it("respects the configured max concurrency", async () => {
-      let active = 0;
-      let maxActive = 0;
-
-      const searchService = createSearchService(
-        vi.fn(async () => {
-          active++;
-          maxActive = Math.max(maxActive, active);
-          await new Promise((r) => setTimeout(r, 10));
-          active--;
-          return [];
-        }),
-      );
-      const sourceRepository = createSourceRepository(
-        vi.fn(async () => ({ id: "src" })),
-      );
-
-      const service = new SourceService(searchService, sourceRepository, {
-        maxConcurrentQueries: 2,
-      });
-
-      await service.discoverSources({
-        researchProjectId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-        queries: ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8", "q9", "q10"],
-      });
-
-      expect(maxActive).toBeLessThanOrEqual(2);
-      expect(maxActive).toBeGreaterThan(1);
+    expect(result).toMatchObject({
+      sourceId: "source-123",
+      status: "failed",
+      errorMessage: "Retry failed",
     });
 
-    it("rejects invalid concurrency options", () => {
-      const searchService = createSearchService(vi.fn(async () => []));
-      const sourceRepository = createSourceRepository(
-        vi.fn(async () => ({ id: "src" })),
-      );
-
-      expect(
-        () =>
-          new SourceService(searchService, sourceRepository, {
-            maxConcurrentQueries: 0,
-          }),
-      ).toThrow(RangeError);
-
-      expect(
-        () =>
-          new SourceService(searchService, sourceRepository, {
-            maxConcurrentQueries: 11,
-          }),
-      ).toThrow(RangeError);
-    });
+    expect(mockRepository.markSourceFailed).toHaveBeenCalledWith(
+      "source-123",
+      "Retry failed",
+    );
   });
 });

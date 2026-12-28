@@ -1,129 +1,178 @@
 import "server-only";
 
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
+import { researchSources } from "@/db/schema/research-sources";
 
-import { sources } from "@/db/schema/sources";
+import type { SaveDiscoveredSourceInput } from "@/server/search/search.types";
 
-import type {
-  CreateSourceInput,
-  SourceListQuery,
-  UpdateSourceInput,
-} from "./source.schema";
+import type { UpdateExtractedSourceInput } from "./source.types";
 
-export class SourceRepository {
-  async create(input: CreateSourceInput) {
-    const canonicalUrl = input.canonicalUrl ?? input.url;
+type ResearchSource = typeof researchSources.$inferSelect;
 
-    const [source] = await db
-      .insert(sources)
-      .values({
-        researchProjectId: input.researchProjectId,
-        url: input.url,
-        canonicalUrl,
-        title: input.title,
-        domain: input.domain,
-        description: input.description,
-        publishedAt: input.publishedAt,
-        provider: input.provider,
-      })
-      .onConflictDoNothing({
-        target: [sources.researchProjectId, sources.canonicalUrl],
-      })
-      .returning();
-
-    return source ?? null;
+/**
+ * Save newly discovered sources.
+ *
+ * Duplicate URLs are ignored using the unique
+ * project + canonical URL constraint.
+ */
+async function saveDiscoveredSources(
+  researchProjectId: string,
+  results: SaveDiscoveredSourceInput[],
+) {
+  if (results.length === 0) {
+    return [];
   }
 
-  async findById(id: string) {
-    const [source] = await db
-      .select()
-      .from(sources)
-      .where(eq(sources.id, id))
-      .limit(1);
-
-    return source ?? null;
-  }
-
-  async findByIdAndResearchProject(id: string, researchProjectId: string) {
-    const [source] = await db
-      .select()
-      .from(sources)
-      .where(
-        and(
-          eq(sources.id, id),
-          eq(sources.researchProjectId, researchProjectId),
-        ),
-      )
-      .limit(1);
-
-    return source ?? null;
-  }
-
-  async findByCanonicalUrl(researchProjectId: string, canonicalUrl: string) {
-    const [source] = await db
-      .select()
-      .from(sources)
-      .where(
-        and(
-          eq(sources.researchProjectId, researchProjectId),
-          eq(sources.canonicalUrl, canonicalUrl),
-        ),
-      )
-      .limit(1);
-
-    return source ?? null;
-  }
-
-  async findMany(query: SourceListQuery) {
-    const conditions = [eq(sources.researchProjectId, query.researchProjectId)];
-
-    if (query.status) {
-      conditions.push(eq(sources.status, query.status));
-    }
-
-    return db
-      .select()
-      .from(sources)
-      .where(and(...conditions))
-      .orderBy(desc(sources.createdAt))
-      .limit(query.limit)
-      .offset(query.offset);
-  }
-
-  async countByResearchProject(researchProjectId: string) {
-    const [result] = await db
-      .select({
-        total: count(),
-      })
-      .from(sources)
-      .where(eq(sources.researchProjectId, researchProjectId));
-
-    return result?.total ?? 0;
-  }
-
-  async update(id: string, input: UpdateSourceInput) {
-    const [source] = await db
-      .update(sources)
-      .set({
-        ...input,
-        updatedAt: new Date(),
-      })
-      .where(eq(sources.id, id))
-      .returning();
-
-    return source ?? null;
-  }
-
-  async delete(id: string) {
-    const [source] = await db
-      .delete(sources)
-      .where(eq(sources.id, id))
-      .returning({
-        id: sources.id,
-      });
-
-    return source ?? null;
-  }
+  return db
+    .insert(researchSources)
+    .values(
+      results.map((result) => ({
+        researchProjectId,
+        url: result.url,
+        canonicalUrl: result.canonicalUrl,
+        title: result.title,
+        domain: result.domain,
+        snippet: result.snippet,
+        publishedAt: result.publishedAt,
+        status: "discovered" as const,
+      })),
+    )
+    .onConflictDoNothing({
+      target: [researchSources.researchProjectId, researchSources.canonicalUrl],
+    })
+    .returning();
 }
+
+/**
+ * Retrieve one source.
+ */
+async function getSourceById(sourceId: string): Promise<ResearchSource | null> {
+  const [source] = await db
+    .select()
+    .from(researchSources)
+    .where(eq(researchSources.id, sourceId))
+    .limit(1);
+
+  return source ?? null;
+}
+
+/**
+ * Retrieve sources belonging to a research project.
+ */
+async function getSourcesByProject(researchProjectId: string) {
+  return db
+    .select()
+    .from(researchSources)
+    .where(eq(researchSources.researchProjectId, researchProjectId))
+    .orderBy(asc(researchSources.createdAt));
+}
+
+/**
+ * Retrieve sources waiting for extraction.
+ */
+async function getDiscoveredSources(researchProjectId: string) {
+  return db
+    .select()
+    .from(researchSources)
+    .where(
+      and(
+        eq(researchSources.researchProjectId, researchProjectId),
+        eq(researchSources.status, "discovered"),
+      ),
+    )
+    .orderBy(asc(researchSources.createdAt));
+}
+
+/**
+ * Mark a source as fetching.
+ *
+ * Only discovered or failed sources can transition
+ * into fetching.
+ *
+ * Returning null means another operation already
+ * changed its status.
+ */
+async function markSourceFetching(
+  sourceId: string,
+): Promise<ResearchSource | null> {
+  const [source] = await db
+    .update(researchSources)
+    .set({
+      status: "fetching",
+      errorMessage: null,
+    })
+    .where(
+      and(
+        eq(researchSources.id, sourceId),
+        inArray(researchSources.status, ["discovered", "failed"]),
+      ),
+    )
+    .returning();
+
+  return source ?? null;
+}
+
+/**
+ * Save extracted content and update source status.
+ */
+async function markSourceExtracted(
+  sourceId: string,
+  data: UpdateExtractedSourceInput,
+): Promise<ResearchSource | null> {
+  const [source] = await db
+    .update(researchSources)
+    .set({
+      title: data.title,
+      extractedContent: data.extractedContent,
+      contentHash: data.contentHash,
+      fetchedAt: data.fetchedAt,
+      extractionVersion: data.extractionVersion,
+      errorMessage: null,
+      status: "extracted",
+    })
+    .where(
+      and(
+        eq(researchSources.id, sourceId),
+        eq(researchSources.status, "fetching"),
+      ),
+    )
+    .returning();
+
+  return source ?? null;
+}
+
+/**
+ * Record an extraction failure.
+ */
+async function markSourceFailed(
+  sourceId: string,
+  errorMessage: string,
+): Promise<ResearchSource | null> {
+  const [source] = await db
+    .update(researchSources)
+    .set({
+      status: "failed",
+      errorMessage: errorMessage.slice(0, 2000),
+    })
+    .where(
+      and(
+        eq(researchSources.id, sourceId),
+        eq(researchSources.status, "fetching"),
+      ),
+    )
+    .returning();
+
+  return source ?? null;
+}
+
+export const sourceRepository = {
+  saveDiscoveredSources,
+  getSourceById,
+  getSourcesByProject,
+  getDiscoveredSources,
+  markSourceFetching,
+  markSourceExtracted,
+  markSourceFailed,
+};
