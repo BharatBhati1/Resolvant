@@ -32,7 +32,7 @@ export function SourceList({
   onView,
   onRetry,
 }: SourceListProps) {
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("extracted");
   const [search, setSearch] = useState("");
 
   const filteredSources = useMemo(() => {
