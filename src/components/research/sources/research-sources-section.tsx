@@ -68,12 +68,32 @@ export function ResearchSourcesSection({ researchId }: Props) {
     [researchId],
   );
 
+  // useEffect(() => {
+  //   const controller = new AbortController();
+
+  //   void loadSources(controller.signal);
+
+  //   return () => controller.abort();
+  // }, [loadSources]);
+
   useEffect(() => {
     const controller = new AbortController();
 
+    const handleRefresh = () => {
+      void loadSources();
+    };
+
+    // Initial source loading
     void loadSources(controller.signal);
 
-    return () => controller.abort();
+    // Listen for successful research execution
+    window.addEventListener("research-sources-refresh", handleRefresh);
+
+    return () => {
+      controller.abort();
+
+      window.removeEventListener("research-sources-refresh", handleRefresh);
+    };
   }, [loadSources]);
 
   async function viewSource(source: ResearchSource) {
@@ -128,7 +148,7 @@ export function ResearchSourcesSection({ researchId }: Props) {
   }
 
   return (
-    <section className="space-y-6 rounded-xl border p-6">
+    <section className="space-y-6 rounded-xl p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
