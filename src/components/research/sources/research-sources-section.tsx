@@ -76,6 +76,26 @@ export function ResearchSourcesSection({ researchId }: Props) {
   //   return () => controller.abort();
   // }, [loadSources]);
 
+  // useEffect(() => {
+  //   const controller = new AbortController();
+
+  //   const handleRefresh = () => {
+  //     void loadSources();
+  //   };
+
+  //   // Initial source loading
+  //   void loadSources(controller.signal);
+
+  //   // Listen for successful research execution
+  //   window.addEventListener("research-sources-refresh", handleRefresh);
+
+  //   return () => {
+  //     controller.abort();
+
+  //     window.removeEventListener("research-sources-refresh", handleRefresh);
+  //   };
+  // }, [loadSources]);
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -83,13 +103,16 @@ export function ResearchSourcesSection({ researchId }: Props) {
       void loadSources();
     };
 
-    // Initial source loading
-    void loadSources(controller.signal);
-
-    // Listen for successful research execution
+    // Listen for successful research execution.
     window.addEventListener("research-sources-refresh", handleRefresh);
 
+    // Initial source loading.
+    const timeoutId = window.setTimeout(() => {
+      void loadSources(controller.signal);
+    }, 0);
+
     return () => {
+      window.clearTimeout(timeoutId);
       controller.abort();
 
       window.removeEventListener("research-sources-refresh", handleRefresh);

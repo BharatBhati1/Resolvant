@@ -353,7 +353,7 @@ export function ResearchExecutionSection({
       {isOpen && (
         <div className="space-y-6">
           {isExecuting && (
-            <div className="rounded-lg border bg-muted/30 p-4">
+            <div className="rounded-lg border bg-muted/30 py-4 px-6 mx-6">
               <div className="flex items-center gap-3">
                 <Loader2 className="size-5 animate-spin text-primary" />
 
@@ -374,7 +374,7 @@ export function ResearchExecutionSection({
           {error && (
             <div
               role="alert"
-              className="flex items-start gap-3 rounded-lg border border-destructive/30 p-4"
+              className="flex items-start gap-3 rounded-lg border border-destructive/30 py-4 px-6"
             >
               <AlertCircle className="mt-0.5 size-5 text-destructive" />
 
@@ -389,7 +389,7 @@ export function ResearchExecutionSection({
           )}
 
           {executionResult && (
-            <div className="rounded-lg border bg-muted/30 p-4">
+            <div className="rounded-lg bg-muted/30 py-4 px-6">
               <div className="flex items-center gap-2">
                 <RefreshCw className="size-4 text-muted-foreground" />
 
