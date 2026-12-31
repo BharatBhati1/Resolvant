@@ -71,6 +71,13 @@
       "when": 1798712645927,
       "tag": "0009_first_lake",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798723877475,
+      "tag": "0010_groovy_piledriver",
+      "breakpoints": true
     }
   ]
 }
