@@ -64,6 +64,13 @@
       "when": 1798455487290,
       "tag": "0008_aspiring_giant_girl",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798712645927,
+      "tag": "0009_first_lake",
+      "breakpoints": true
     }
   ]
 }
