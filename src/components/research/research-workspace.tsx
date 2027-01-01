@@ -6,6 +6,7 @@ import { ResearchMetadata } from "./research-metadata";
 import { ResearchDeleteDialog } from "./research-delete-dialog";
 import { ResearchPlanningSection } from "./planning/research-planning-section";
 import { ResearchExecutionSection } from "./research-execution-section";
+import { EvidenceExplorerSection } from "./evidence/evidence-explorer-section";
 
 type ResearchProject = typeof researchProjects.$inferSelect;
 
@@ -24,6 +25,8 @@ export function ResearchWorkspace({ research }: { research: ResearchProject }) {
       <ResearchExecutionSection researchId={research.id} />
 
       {/* <ResearchSourcesSection researchId={research.id} /> */}
+
+      <EvidenceExplorerSection researchId={research.id} />
 
       <ResearchMetadata research={research} />
 
