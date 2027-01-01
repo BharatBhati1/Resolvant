@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { researchClaims } from "@/db/schema/research-claims";
+import { researchFindings } from "@/db/schema/research-findings";
 
 export type ResearchClaim = typeof researchClaims.$inferSelect;
 export type NewResearchClaim = typeof researchClaims.$inferInsert;
@@ -33,8 +34,22 @@ async function deleteClaimsByProjectId(
     .where(eq(researchClaims.researchProjectId, researchProjectId));
 }
 
+async function replaceProjectAnalysisData(
+  researchProjectId: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(researchFindings)
+      .where(eq(researchFindings.researchProjectId, researchProjectId));
+    await tx
+      .delete(researchClaims)
+      .where(eq(researchClaims.researchProjectId, researchProjectId));
+  });
+}
+
 export const claimRepository = {
   createClaim,
   getClaimsByProjectId,
   deleteClaimsByProjectId,
+  replaceProjectAnalysisData,
 };
