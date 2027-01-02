@@ -11,6 +11,14 @@ export interface ReportEvidenceFootnote {
   sourceDomain: string | null;
 }
 
+const relationshipLabels: Record<string, string> = {
+  SUPPORTING: "Supporting",
+  CONTRADICTING: "Contradicting",
+  PARTIAL: "Partial",
+  CONTEXTUAL: "Contextual",
+  INSUFFICIENT: "Insufficient",
+};
+
 export function renderReportMarkdown(params: {
   title: string;
   version: number;
@@ -18,7 +26,24 @@ export function renderReportMarkdown(params: {
   sections: ReportSectionContent[];
   openConflicts: string[];
   evidenceById: Map<string, ReportEvidenceFootnote>;
+  includeDebugIds?: boolean;
 }): string {
+  const refNumberById = new Map<string, number>();
+  const orderedRefs: { num: number; ev: ReportEvidenceFootnote }[] = [];
+
+  function getRefNumber(id: string): number | null {
+    const ev = params.evidenceById.get(id);
+    if (!ev) return null;
+
+    const existing = refNumberById.get(id);
+    if (existing !== undefined) return existing;
+
+    const next = orderedRefs.length + 1;
+    refNumberById.set(id, next);
+    orderedRefs.push({ num: next, ev });
+    return next;
+  }
+
   const lines: string[] = [
     `# ${params.title}`,
     "",
@@ -46,19 +71,17 @@ export function renderReportMarkdown(params: {
     }
 
     if (section.evidenceIds.length > 0) {
-      lines.push("### Citations", "");
-      for (const id of section.evidenceIds) {
-        const ev = params.evidenceById.get(id);
-        if (!ev) continue;
-        const sourceLabel = ev.sourceUrl
-          ? `[${ev.sourceTitle}](${ev.sourceUrl})`
-          : ev.sourceTitle;
-        const domainSuffix = ev.sourceDomain ? ` (${ev.sourceDomain})` : "";
-        lines.push(
-          `- \`${id}\` [${ev.relationship}] — ${sourceLabel}${domainSuffix}: "${ev.excerpt}"`,
-        );
+      const citations = section.evidenceIds
+        .map((id) => {
+          const num = getRefNumber(id);
+          if (num === null) return null;
+          return `[[${num}]](#ref-${num})`;
+        })
+        .filter((item): item is string => item !== null);
+
+      if (citations.length > 0) {
+        lines.push(`**Sources:** ${citations.join(" ")}`, "");
       }
-      lines.push("");
     }
   });
 
@@ -68,6 +91,25 @@ export function renderReportMarkdown(params: {
       lines.push(`- ${conflict}`);
     }
     lines.push("");
+  }
+
+  if (orderedRefs.length > 0) {
+    lines.push("## References", "");
+    for (const { num, ev } of orderedRefs) {
+      const label = relationshipLabels[ev.relationship] ?? ev.relationship;
+      const sourceLabel = ev.sourceUrl
+        ? `[${ev.sourceTitle}](${ev.sourceUrl})`
+        : ev.sourceTitle;
+      const domainSuffix = ev.sourceDomain ? ` — ${ev.sourceDomain}` : "";
+      const debugSuffix = params.includeDebugIds ? ` \`${ev.id}\`` : "";
+
+      lines.push(
+        `<a id="ref-${num}"></a>`,
+        `**[${num}]** ${sourceLabel}${domainSuffix} (${label})${debugSuffix}`,
+        `> "${ev.excerpt}"`,
+        "",
+      );
+    }
   }
 
   return lines.join("\n").trimEnd() + "\n";
