@@ -85,6 +85,13 @@
       "when": 1798724828487,
       "tag": "0011_right_living_mummy",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798887673485,
+      "tag": "0012_slim_cargill",
+      "breakpoints": true
     }
   ]
 }
